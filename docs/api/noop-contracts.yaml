@@ -1,0 +1,217 @@
+# docs/api/noop-contracts.yaml
+# Q-OS 共用底座 Noop 实现契约
+# 版本: 1.0.0
+# 最后更新: 2025-10-05
+# 
+# 本文件定义所有 Noop 实现的保证行为。
+# 每个 pack 的 Noop 必须满足这些不变量才能保证系统正确运行。
+
+noop_contracts:
+  capabilities:
+    description: "能力发现 - 当无 pack 启用时返回空能力位图"
+    response:
+      abi_version: "1.0.0"
+      region: "<来自配置>"
+      tenant_id: "<来自上下文>"
+      features:
+        idempotency:
+          enabled: false
+          stability: "stable"
+          version: "1.0.0"
+        audit:
+          enabled: false
+          stability: "stable"
+          version: "1.0.0"
+        budget:
+          enabled: false
+          stability: "stable"
+          version: "1.0.0"
+        meter:
+          enabled: false
+          stability: "preview"
+          version: "1.0.0"
+        policy:
+          enabled: false
+          stability: "stable"
+          version: "1.0.0"
+        timebase:
+          enabled: false
+          stability: "stable"
+          version: "1.0.0"
+    side_effects: none
+    fail_mode: "Fail-Open"
+    notes: "标记所有能力为未启用。服务仍可启动但运行在降级模式。"
+    
+  idempotency:
+    description: "幂等检测 - 永远返回接受以启用 Quick-only 模式"
+    response:
+      decision: "accept"
+      trace_id: "<从上下文保留>"
+      recorded_at: "<当前时间>"
+      ttl_seconds: 0
+    side_effects: none
+    fail_mode: "Fail-Open"
+    notes: |
+      - 无论键是否存在，永远返回 'accept'
+      - 不访问 Redis 或持久化存储
+      - 启用 Quick-only 执行路径
+      - 同一个键重复调用仍返回 'accept'(无重放检测)
+    invariants:
+      - "∀ key: Check(key) = accept"
+      - "Check(k1) = Check(k2) ∀ k1, k2"
+    
+  audit:
+    description: "审计日志 - 静默丢弃事件而不阻塞"
+    response:
+      error: null
+      event_id: ""
+      commit_state: "noop"
+    side_effects: "silent-discard"
+    fail_mode: "Fail-Open (观测场景); Fail-Closed (Deep 路径)"
+    notes: |
+      - 接受所有审计事件但不写入 WORM 存储
+      - 不写入 Kafka 或任何持久化队列
+      - 不产生告警或警告
+      - 立即返回成功(无 I/O)
+      - 如果审计是关键需求，Deep 执行路径应被阻断
+    warnings:
+      - "Noop 模式下不创建审计追踪"
+      - "可能无法满足合规要求"
+      - "不适用于需要审计追踪的生产环境"
+    
+  budget:
+    description: "预算管理 - 返回 mock hold ID，阻断 Deep 路径"
+    response:
+      hold_id: "mock-hold-id"
+      expires_at: "<当前时间+1小时>"
+      amount_held: 0
+      wallet_balance: 0
+      deep_allowed: false
+    side_effects: none
+    fail_mode: "Fail-Closed (Deep 路径)"
+    notes: |
+      - 返回合成的 hold_id 而不调用 Wallet 服务
+      - 永远标记 deep_allowed=false 以防止高成本操作
+      - Quick 路径保持可用
+      - 不发生实际的预算预留
+      - Settle 操作是空操作
+    invariants:
+      - "Hold() → hold_id ≠ null"
+      - "Hold() → deep_allowed = false"
+      - "Settle(hold_id) → success (no-op)"
+    
+  meter:
+    description: "用量计量 - 返回待结算状态用于离线对账"
+    response:
+      usage_id: "<生成的UUID>"
+      commit_state: "pending_settle"
+      recorded_at: "<当前时间>"
+      retryable: true
+      reconcile_deadline: "<当前时间+24小时>"
+    side_effects: "local-buffer"
+    fail_mode: "Fail-Closed (结算场景)"
+    notes: |
+      - 生成唯一的 usage_id 用于追踪
+      - 标记状态为 'pending_settle' 用于延迟对账
+      - 本地缓冲用量记录(内存或磁盘)
+      - 当 UsageBilling 服务恢复时，缓冲记录被对账
+      - 不阻塞请求执行
+      - 对账必须在 24 小时内完成
+    invariants:
+      - "Submit() → usage_id ≠ null"
+      - "Submit() → commit_state = 'pending_settle'"
+      - "缓冲区大小 ≤ 10000 条记录 (LRU 淘汰)"
+    
+  policy:
+    description: "策略执行 - 返回最严格的默认策略"
+    response:
+      policy_version: "noop-v1"
+      region: "<来自上下文>"
+      tenant_id: "<来自上下文>"
+      rules:
+        output_minimize: true
+        block_sensitive: true
+        allow_routes: []
+        retention_days: 2555
+        encryption_required: true
+    side_effects: none
+    fail_mode: "Fail-Closed"
+    notes: |
+      - 使用最严限制性策略以确保合规
+      - output_minimize=true 减少数据暴露
+      - block_sensitive=true 阻止敏感数据输出
+      - allow_routes=[] 意味着无特殊路由权限
+      - 不发生远程策略包拉取
+      - 保守原则: 有疑问时，限制访问
+    invariants:
+      - "GetPolicy() → output_minimize = true"
+      - "GetPolicy() → block_sensitive = true"
+      - "GetPolicy() → allow_routes = []"
+    
+  timebase:
+    description: "时间同步 - 降级到系统时钟并标记不可信"
+    response:
+      now: "<系统时间>"
+      trusted_source: false
+      rollover_state: "active"
+      clock_suspect: true
+      ntp_available: false
+      drift_ms: null
+    side_effects: none
+    fail_mode: "Fail-Open"
+    notes: |
+      - 当 NTP 不可用时返回本地系统时间
+      - 标记 trusted_source=false 以指示降级状态
+      - 设置 clock_suspect=true 以警告消费者
+      - rollover_state 保持 'active'(密钥轮换不受影响)
+      - 审计事件继承 clock_suspect 标志
+      - 服务应在时钟不可信时记录警告
+    invariants:
+      - "GetTime() → now ≠ null"
+      - "GetTime() → trusted_source = false"
+      - "GetTime() → clock_suspect = true"
+    warnings:
+      - "时间可能偏离权威时间源"
+      - "审计时间戳可能不准确"
+      - "不适用于对时间敏感的合规追踪"
+
+# 测试覆盖要求
+test_requirements:
+  unit_tests:
+    description: "每个 pack 必须有 noop_test.go 并验证契约"
+    coverage_threshold: 100%
+    test_cases:
+      - name: "contract_compliance"
+        description: "验证响应匹配契约规范"
+      - name: "idempotency"
+        description: "重复调用返回相同结果"
+      - name: "no_side_effects"
+        description: "无外部 I/O 或状态变更"
+      - name: "performance"
+        description: "Noop 调用的 P95 延迟 < 1ms"
+  
+  integration_tests:
+    description: "所有 pack 处于 Noop 模式的端到端测试"
+    scenarios:
+      - "全 Noop: 服务启动并响应 /_health"
+      - "全 Noop: Quick 路径成功执行"
+      - "全 Noop: Deep 路径被正确阻断"
+      - "混合模式: 部分真实 + 部分 Noop pack 共存"
+
+# CI/CD 验证
+ci_validation:
+  script: "scripts/check-noop-contracts.sh"
+  checks:
+    - "YAML schema 验证"
+    - "所有 7 个 pack 都有契约定义"
+    - "noop_test.go 文件的测试覆盖率 ≥ 100%"
+    - "响应字段与实际实现匹配"
+    - "副作用被正确记录"
+  failure_action: "阻止合并到 main 分支"
+
+# 版本历史
+version_history:
+  - version: "1.0.0"
+    date: "2025-10-05"
+    changes: "P0 基线的初始契约定义"
+    approved_by: "架构团队"
