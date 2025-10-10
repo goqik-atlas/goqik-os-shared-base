@@ -1,0 +1,34 @@
+﻿name: Quality Gate (Q-API 3.3 Profile)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  detect_changes:
+    runs-on: ubuntu-latest
+    outputs:
+      contracts: ${{ steps.filter.outputs.contracts }}
+      rules: ${{ steps.filter.outputs.rules }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect contract or rule changes
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            contracts:
+              - "**/contracts/**"
+              - "**/*.openapi.yaml"
+              - "**/*.oas.yaml"
+              - "**/*.yaml"
+            rules:
+              - "**/rules/**"
+
+  quality-gate:
+    needs: detect_changes
+    if: needs.detect_changes.outputs.contracts == 'true' || needs.detect_changes.outputs.rules == 'true'
+    uses: goqik-atlas/.github/.github/workflows/reusable-quality-gate.yml@main
