@@ -1,0 +1,7 @@
+﻿8E1E557E18C7C45369857D8E648629648AD0B68785D9E92794FA690409EE8686  C:\google_drive\战略部署\Q-OS公用底座\Q-OS_SharedBase_P0\goqik-os-shared-base\.\handlers\admin.go
+0539A19C074040F92901928CBF2E932EB061FF77848AD0B96B1FFF5B3CD2C797  C:\google_drive\战略部署\Q-OS公用底座\Q-OS_SharedBase_P0\goqik-os-shared-base\.\handlers\charge.go
+20DAF3EBB43C2CF08D51A32BA7767D485E9D08FC6E6623FE421A54FBC582E437  C:\google_drive\战略部署\Q-OS公用底座\Q-OS_SharedBase_P0\goqik-os-shared-base\.\handlers\health.go
+721A2E0C95B6F5A14097291A0E6ABFD9F0307C54153F643B094642D6CB04B1E2  C:\google_drive\战略部署\Q-OS公用底座\Q-OS_SharedBase_P0\goqik-os-shared-base\.\handlers\hello.go
+6F367E5CA89DE615E30CFDDFD243D6B80F31C800CE7EF9F9FC81310CE76602E7  C:\google_drive\战略部署\Q-OS公用底座\Q-OS_SharedBase_P0\goqik-os-shared-base\.\config.yaml
+2A47C83C37AFA4697A705F01A7BD78CEA9BD18B886D43EDFE9D021E94350B378  C:\google_drive\战略部署\Q-OS公用底座\Q-OS_SharedBase_P0\goqik-os-shared-base\.\main.go
+344D576AB0BA11978CD71327ED0A78878680BE628BDEEAFCFF630FA2567CB3A2  C:\google_drive\战略部署\Q-OS公用底座\Q-OS_SharedBase_P0\goqik-os-shared-base\.\README.md

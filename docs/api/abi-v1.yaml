@@ -1,0 +1,1251 @@
+openapi: 3.1.0
+info:
+  title: Q-OS ABI
+  version: 1.0.0
+  description: |
+    Q-OS 共用底座内部 ABI，P0 最小集
+    
+    本规范定义了 GoQik Atlas 平台 OS 层（Shared Base）的内部应用二进制接口（ABI）。
+    P0 阶段提供 7 件套基础能力的只读查询接口，所有写操作暂时禁用。
+    
+    ## 设计原则
+    - 契约优先：所有接口遵循 Q-API 3.3 标准
+    - 按位降级：每个能力独立可选，缺失时不阻断
+    - Noop 友好：未启用能力返回安全默认值
+    - 只读优先：P0 阶段禁用所有写操作
+    
+    ## 版本管理
+    - ABI 版本：1.0.0（SemVer）
+    - Q-API 版本：3.3
+    - 稳定性：stable（核心接口）/ preview（meter 结算语义待补全）
+  
+  contact:
+    name: GoQik Architecture Team
+    email: architecture@goqik.io
+  
+  x-qapi-profile: "3.3"
+  x-api-id: "os-abi-v1"
+  x-stability: "stable"
+
+servers:
+  - url: /os
+    description: Q-OS Internal ABI
+
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT 身份令牌，包含 tenant_id 等声明
+
+  headers:
+    X-QAPI-Version:
+      description: Q-API 协议版本，固定为 3.3
+      required: true
+      schema:
+        type: string
+        enum: ["3.3"]
+      example: "3.3"
+    
+    X-Request-ID:
+      description: 请求唯一标识，用于日志关联和问题排查
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: "550e8400-e29b-41d4-a716-446655440000"
+    
+    X-Trace-ID:
+      description: 分布式链路追踪标识，关联整个调用链
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: "7f3c2b1a-9d8e-4f5c-b6a7-3e2d1c0b9a8f"
+    
+    X-Tenant-ID:
+      description: 租户标识，用于多租户隔离
+      required: true
+      schema:
+        type: string
+      example: "tenant-123"
+    
+    Idempotency-Key:
+      description: 幂等键，写操作时可选提供，用于防止重复提交
+      required: false
+      schema:
+        type: string
+        format: uuid
+      example: "a1b2c3d4-e5f6-4a5b-8c9d-0e1f2a3b4c5d"
+
+  schemas:
+    # ========================================
+    # Q-API 3.3 标准信封结构
+    # ========================================
+    QapiEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          description: 业务数据载荷，成功时非空，失败时为 null
+          nullable: true
+        error:
+          $ref: "#/components/schemas/QapiError"
+          description: 错误信息，成功时为 null
+        meta:
+          $ref: "#/components/schemas/QapiMeta"
+          description: 元数据，包含版本、时间戳等
+      description: Q-API 3.3 标准响应信封
+
+    QapiError:
+      type: object
+      required: [code, message_key, http_status]
+      properties:
+        code:
+          type: string
+          description: 错误码，格式为 DOMAIN.CATEGORY.SPECIFIC（如 OS.AUTH.UNAUTHORIZED）
+          example: "OS.POLICY.DISABLED"
+        message_key:
+          type: string
+          description: i18n 消息键，用于前端多语言渲染
+          example: "os.policy.disabled"
+        http_status:
+          type: integer
+          description: HTTP 状态码
+          example: 403
+        detail:
+          type: string
+          description: 错误详情，供开发者调试
+          example: "Write operations are disabled in P0 phase"
+        timestamp:
+          type: string
+          format: date-time
+          description: 错误发生时间（RFC3339 UTC 格式）
+          example: "2025-10-05T14:30:00Z"
+        trace_id:
+          type: string
+          format: uuid
+          description: 链路追踪 ID
+          example: "7f3c2b1a-9d8e-4f5c-b6a7-3e2d1c0b9a8f"
+      description: Q-API 3.3 标准错误结构
+
+    QapiMeta:
+      type: object
+      required: [version, timestamp]
+      properties:
+        version:
+          type: string
+          description: Q-API 协议版本
+          example: "3.3"
+        timestamp:
+          type: string
+          format: date-time
+          description: 响应生成时间（RFC3339 UTC 格式）
+          example: "2025-10-05T14:30:00Z"
+        request_id:
+          type: string
+          format: uuid
+          description: 请求唯一标识
+          example: "550e8400-e29b-41d4-a716-446655440000"
+      description: Q-API 3.3 元数据
+
+    # ========================================
+    # Capabilities（能力公告）
+    # ========================================
+    OsCapabilities:
+      type: object
+      required: [abi_version, region, tenant_id, features]
+      properties:
+        abi_version:
+          type: string
+          description: ABI 版本号（SemVer）
+          example: "1.0.0"
+        region:
+          type: string
+          description: 部署区域
+          example: "us-east-1"
+        tenant_id:
+          type: string
+          description: 租户标识
+          example: "tenant-123"
+        features:
+          type: object
+          description: 能力位图，key 为能力名称，value 为能力状态
+          additionalProperties:
+            $ref: "#/components/schemas/CapabilityStatus"
+          example:
+            idempotency:
+              enabled: true
+              stability: stable
+              version: "1.0.0"
+            audit:
+              enabled: true
+              stability: stable
+              version: "1.0.0"
+            budget:
+              enabled: false
+              stability: stable
+              version: "1.0.0"
+      description: OS 层能力公告，返回当前启用的能力及其稳定性级别
+
+    CapabilityStatus:
+      type: object
+      required: [enabled, stability, version]
+      properties:
+        enabled:
+          type: boolean
+          description: 能力是否启用
+          example: true
+        stability:
+          type: string
+          enum: [stable, preview, experimental]
+          description: |
+            稳定性级别：
+            - stable: P0 基线，签名不可破坏
+            - preview: P1 补全语义，可能调整
+            - experimental: 实验性，随时可删
+          example: "stable"
+        version:
+          type: string
+          description: 能力版本号（SemVer）
+          example: "1.0.0"
+      description: 单个能力的状态信息
+
+    # ========================================
+    # Idempotency（幂等）
+    # ========================================
+    IdempotencyCheckRequest:
+      type: object
+      required: [key, tenant_id, operation]
+      properties:
+        key:
+          type: string
+          format: uuid
+          description: 幂等键，由客户端生成，用于标识唯一请求
+          example: "idem-key-123"
+        tenant_id:
+          type: string
+          description: 租户标识
+          example: "tenant-456"
+        operation:
+          type: string
+          description: 操作描述（如 "POST /api/charge"）
+          example: "POST /api/charge"
+        ttl_seconds:
+          type: integer
+          description: 幂等窗口时长（秒），默认 86400（24 小时）
+          default: 86400
+          example: 3600
+      description: 幂等检查请求
+
+    IdempotencyDecision:
+      type: object
+      required: [decision, trace_id, recorded_at]
+      properties:
+        decision:
+          type: string
+          enum: [accept, replay, reject]
+          description: |
+            决策结果：
+            - accept: 首次请求，允许执行
+            - replay: 重复请求，使用缓存结果
+            - reject: 幂等键冲突，拒绝执行
+          example: "accept"
+        trace_id:
+          type: string
+          format: uuid
+          description: 链路追踪 ID
+          example: "trace-abc"
+        recorded_at:
+          type: string
+          format: date-time
+          description: 记录时间（RFC3339 UTC 格式）
+          example: "2025-10-05T14:30:00Z"
+        cached_response:
+          description: replay 时返回的缓存响应（可选）
+          nullable: true
+      description: 幂等检查结果
+
+    # ========================================
+    # Audit（审计）
+    # ========================================
+    AuditEvent:
+      type: object
+      required: [who, what, when, trace_id, payload_hash]
+      properties:
+        who:
+          type: string
+          description: 操作者标识（用户 ID 或服务账号）
+          example: "user-789"
+        what:
+          type: string
+          description: 操作内容（动作 + 资源）
+          example: "DELETE /api/resources/res-123"
+        when:
+          type: string
+          format: date-time
+          description: 操作时间（RFC3339 UTC 格式）
+          example: "2025-10-05T14:30:00Z"
+        where:
+          type: string
+          description: 操作位置（IP 地址或服务名）
+          example: "192.168.1.100"
+        why:
+          type: string
+          description: 操作原因（可选）
+          example: "User requested deletion"
+        trace_id:
+          type: string
+          format: uuid
+          description: 链路追踪 ID
+          example: "trace-def"
+        snapshot_id:
+          type: string
+          description: 快照标识（可选，用于审计溯源）
+          example: "snapshot-456"
+        payload_hash:
+          type: string
+          description: 负载哈希（SHA-256），用于防篡改
+          example: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        clock_suspect:
+          type: boolean
+          description: 时钟不可信标记（Timebase 降级时为 true）
+          default: false
+          example: false
+      description: 审计事件，记录 5W1H 信息
+
+    AuditEventResponse:
+      type: object
+      required: [status, event_id]
+      properties:
+        status:
+          type: string
+          enum: [queued, committed, failed]
+          description: |
+            提交状态：
+            - queued: 已入队（Outbox 缓冲）
+            - committed: 已提交到 WORM 存储
+            - failed: 提交失败（触发告警）
+          example: "queued"
+        event_id:
+          type: string
+          description: 审计事件 ID
+          example: "audit-event-001"
+        worm_receipt:
+          type: string
+          description: WORM 存储回执（committed 时返回）
+          example: "worm-receipt-xyz"
+      description: 审计事件提交响应
+
+    # ========================================
+    # Budget（预算）
+    # ========================================
+    BudgetHoldRequest:
+      type: object
+      required: [tenant_id, hold_id, credits]
+      properties:
+        tenant_id:
+          type: string
+          description: 租户标识
+          example: "tenant-789"
+        hold_id:
+          type: string
+          format: uuid
+          description: 预占标识，客户端生成
+          example: "hold-abc-123"
+        credits:
+          type: number
+          format: double
+          description: 预占额度（单位：credits）
+          example: 10.5
+        ttl:
+          type: integer
+          description: 预占有效期（秒），默认 3600（1 小时）
+          default: 3600
+          example: 1800
+      description: 预算冻结请求
+
+    BudgetHoldResponse:
+      type: object
+      required: [hold_id, expires_at, deep_allowed]
+      properties:
+        hold_id:
+          type: string
+          description: 预占标识
+          example: "hold-abc-123"
+        expires_at:
+          type: string
+          format: date-time
+          description: 过期时间（RFC3339 UTC 格式）
+          example: "2025-10-05T15:30:00Z"
+        deep_allowed:
+          type: boolean
+          description: 是否允许 Deep 路径（Wallet 异常时为 false）
+          example: true
+      description: 预算冻结响应
+
+    # ========================================
+    # Meter（计量）
+    # ========================================
+    UsageActual:
+      type: object
+      required: [usage_id, tenant_id, model, tokens_input, tokens_output, credits_actual]
+      properties:
+        usage_id:
+          type: string
+          format: uuid
+          description: 用量标识
+          example: "usage-001"
+        tenant_id:
+          type: string
+          description: 租户标识
+          example: "tenant-123"
+        model:
+          type: string
+          description: 模型标识（如 gpt-4、claude-3）
+          example: "gpt-4"
+        route:
+          type: string
+          description: 路由标识（Quick/Deep）
+          example: "quick"
+        tokens_input:
+          type: integer
+          description: 输入 Token 数
+          example: 100
+        tokens_output:
+          type: integer
+          description: 输出 Token 数
+          example: 200
+        duration_ms:
+          type: integer
+          description: 执行耗时（毫秒）
+          example: 1500
+        guardrail_hits:
+          type: integer
+          description: 护栏触发次数
+          default: 0
+          example: 0
+        credits_actual:
+          type: number
+          format: double
+          description: 实际消耗额度
+          example: 5.75
+        trace_id:
+          type: string
+          format: uuid
+          description: 链路追踪 ID
+          example: "trace-ghi"
+      description: 实际用量数据
+
+    MeterSubmitResponse:
+      type: object
+      required: [usage_id, commit_state]
+      properties:
+        usage_id:
+          type: string
+          description: 用量标识
+          example: "usage-001"
+        commit_state:
+          type: string
+          enum: [committed, pending_settle, failed]
+          description: |
+            提交状态：
+            - committed: 已结算
+            - pending_settle: 待结算（Billing/Wallet 异常时）
+            - failed: 提交失败
+          example: "pending_settle"
+        settle_at:
+          type: string
+          format: date-time
+          description: 预计结算时间（RFC3339 UTC 格式）
+          example: "2025-10-05T15:00:00Z"
+      description: 计量提交响应
+
+    # ========================================
+    # Policy（合规策略）
+    # ========================================
+    PolicyBundle:
+      type: object
+      required: [policy_version, region, rules]
+      properties:
+        policy_version:
+          type: string
+          pattern: "^v\\d+\\.\\d+\\.\\d+$"
+          description: 策略版本号（SemVer）
+          example: "v1.2.3"
+        region:
+          type: string
+          description: 适用区域
+          example: "us-east-1"
+        tenant_id:
+          type: string
+          description: 租户标识（可选，租户级策略覆盖）
+          example: "tenant-123"
+        rules:
+          $ref: "#/components/schemas/PolicyRules"
+        loaded_at:
+          type: string
+          format: date-time
+          description: 加载时间（RFC3339 UTC 格式）
+          example: "2025-10-05T14:00:00Z"
+      description: 合规策略包
+
+    PolicyRules:
+      type: object
+      required: [output_minimize, block_sensitive]
+      properties:
+        output_minimize:
+          type: boolean
+          description: 是否最小化输出（数据最小化原则）
+          example: true
+        block_sensitive:
+          type: boolean
+          description: 是否阻断敏感数据（PII/PHI）
+          example: true
+        allow_routes:
+          type: array
+          items:
+            type: string
+          description: 允许的路由列表（空数组表示全部禁用）
+          example: ["quick", "deep"]
+        retention_days:
+          type: integer
+          description: 数据保留天数（可选）
+          example: 90
+      description: 策略规则集
+
+    # ========================================
+    # Timebase（时间基线）
+    # ========================================
+    TimeInfo:
+      type: object
+      required: [now, trusted_source, rollover_state]
+      properties:
+        now:
+          type: string
+          format: date-time
+          description: 当前时间（RFC3339 UTC 格式）
+          example: "2025-10-05T14:30:00Z"
+        offset_ms:
+          type: integer
+          description: 与 NTP 参考时钟的偏差（毫秒）
+          example: 15
+        trusted_source:
+          type: boolean
+          description: 时钟源是否可信（NTP 同步成功为 true）
+          example: true
+        clock_suspect:
+          type: boolean
+          description: 时钟不可信标记（NTP 失败时为 true）
+          default: false
+          example: false
+        rollover_state:
+          type: string
+          enum: [active, rolling, revoked]
+          description: |
+            密钥轮换状态：
+            - active: 当前密钥有效
+            - rolling: 正在轮换
+            - revoked: 密钥已撤销
+          example: "active"
+        next_rollover:
+          type: string
+          format: date-time
+          description: 下次轮换时间（RFC3339 UTC 格式）
+          example: "2025-10-06T00:00:00Z"
+      description: 时间基线信息
+
+paths:
+  # ========================================
+  # Capabilities（能力公告）
+  # ========================================
+  /hk/capabilities:
+    get:
+      summary: 获取 OS 能力位图
+      description: |
+        返回当前启用的 OS 能力及其稳定性级别。
+        
+        客户端应在首次调用前查询此接口，根据返回的能力位图：
+        - 启用的能力：正常调用
+        - 未启用的能力：UI 置灰或跳过调用
+        
+        **稳定性**：stable（P0 基线）
+      operationId: getCapabilities
+      tags:
+        - Capabilities
+      x-qapi-domain: "os.capabilities"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestID"
+        - $ref: "#/components/parameters/XTraceID"
+        - $ref: "#/components/parameters/XTenantID"
+      responses:
+        "200":
+          description: 成功返回能力位图
+          headers:
+            X-QAPI-Version:
+              $ref: "#/components/headers/X-QAPI-Version"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/QapiEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/OsCapabilities"
+              example:
+                data:
+                  abi_version: "1.0.0"
+                  region: "us-east-1"
+                  tenant_id: "tenant-123"
+                  features:
+                    idempotency:
+                      enabled: true
+                      stability: "stable"
+                      version: "1.0.0"
+                    audit:
+                      enabled: true
+                      stability: "stable"
+                      version: "1.0.0"
+                    budget:
+                      enabled: false
+                      stability: "stable"
+                      version: "1.0.0"
+                    meter:
+                      enabled: false
+                      stability: "preview"
+                      version: "1.0.0"
+                    policy:
+                      enabled: true
+                      stability: "stable"
+                      version: "1.0.0"
+                    timebase:
+                      enabled: true
+                      stability: "stable"
+                      version: "1.0.0"
+                error: null
+                meta:
+                  version: "3.3"
+                  timestamp: "2025-10-05T14:30:00Z"
+                  request_id: "550e8400-e29b-41d4-a716-446655440000"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ========================================
+  # Idempotency（幂等）
+  # ========================================
+  /idempotency/check:
+    post:
+      summary: 幂等检查
+      description: |
+        检查给定幂等键是否已被使用。
+        
+        **P0 限制**：此接口仅用于查询，不写入幂等记录。
+        写入逻辑将在 P1 启用。
+        
+        **稳定性**：stable（P0 基线）
+      operationId: checkIdempotency
+      tags:
+        - Idempotency
+      x-qapi-domain: "os.idempotency"
+      x-qapi-write:
+        status: "disabled"
+        reason: "P0-readonly"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestID"
+        - $ref: "#/components/parameters/XTraceID"
+        - $ref: "#/components/parameters/XTenantID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdempotencyCheckRequest"
+            example:
+              key: "idem-key-123"
+              tenant_id: "tenant-456"
+              operation: "POST /api/charge"
+              ttl_seconds: 3600
+      responses:
+        "200":
+          description: 成功返回幂等决策
+          headers:
+            X-QAPI-Version:
+              $ref: "#/components/headers/X-QAPI-Version"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/QapiEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/IdempotencyDecision"
+              example:
+                data:
+                  decision: "accept"
+                  trace_id: "trace-abc"
+                  recorded_at: "2025-10-05T14:30:00Z"
+                  cached_response: null
+                error: null
+                meta:
+                  version: "3.3"
+                  timestamp: "2025-10-05T14:30:00Z"
+                  request_id: "550e8400-e29b-41d4-a716-446655440000"
+        "403":
+          $ref: "#/components/responses/PolicyDisabled"
+        "409":
+          description: 幂等键冲突（重放）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QapiEnvelope"
+              example:
+                data: null
+                error:
+                  code: "OS.IDEMPOTENCY.REPLAY"
+                  message_key: "os.idempotency.replay"
+                  http_status: 409
+                  detail: "Idempotency key already used"
+                  timestamp: "2025-10-05T14:30:00Z"
+                  trace_id: "trace-abc"
+                meta:
+                  version: "3.3"
+                  timestamp: "2025-10-05T14:30:00Z"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ========================================
+  # Audit（审计）
+  # ========================================
+  /audit/events:
+    post:
+      summary: 提交审计事件
+      description: |
+        写入审计事件到 WORM 存储（P0 阶段先入 Outbox 缓冲）。
+        
+        **P0 限制**：写操作禁用，返回 403。
+        
+        **稳定性**：stable（P0 基线）
+      operationId: submitAuditEvent
+      tags:
+        - Audit
+      x-qapi-domain: "os.audit"
+      x-qapi-write:
+        status: "disabled"
+        reason: "P0-readonly"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestID"
+        - $ref: "#/components/parameters/XTraceID"
+        - $ref: "#/components/parameters/XTenantID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuditEvent"
+            example:
+              who: "user-789"
+              what: "DELETE /api/resources/res-123"
+              when: "2025-10-05T14:30:00Z"
+              where: "192.168.1.100"
+              why: "User requested deletion"
+              trace_id: "trace-def"
+              snapshot_id: "snapshot-456"
+              payload_hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+              clock_suspect: false
+      responses:
+        "200":
+          description: 成功提交审计事件
+          headers:
+            X-QAPI-Version:
+              $ref: "#/components/headers/X-QAPI-Version"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/QapiEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/AuditEventResponse"
+              example:
+                data:
+                  status: "queued"
+                  event_id: "audit-event-001"
+                  worm_receipt: null
+                error: null
+                meta:
+                  version: "3.3"
+                  timestamp: "2025-10-05T14:30:00Z"
+        "403":
+          $ref: "#/components/responses/PolicyDisabled"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ========================================
+  # Budget（预算）
+  # ========================================
+  /budget/hold:
+    post:
+      summary: 预算冻结
+      description: |
+        冻结指定额度，用于后续结算。
+        
+        **P0 限制**：写操作禁用，返回 403。
+        
+        **稳定性**：stable（P0 基线）
+      operationId: holdBudget
+      tags:
+        - Budget
+      x-qapi-domain: "os.budget"
+      x-qapi-write:
+        status: "disabled"
+        reason: "P0-readonly"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestID"
+        - $ref: "#/components/parameters/XTraceID"
+        - $ref: "#/components/parameters/XTenantID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BudgetHoldRequest"
+            example:
+              tenant_id: "tenant-789"
+              hold_id: "hold-abc-123"
+              credits: 10.5
+              ttl: 1800
+      responses:
+        "200":
+          description: 成功冻结预算
+          headers:
+            X-QAPI-Version:
+              $ref: "#/components/headers/X-QAPI-Version"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/QapiEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/BudgetHoldResponse"
+              example:
+                data:
+                  hold_id: "hold-abc-123"
+                  expires_at: "2025-10-05T15:30:00Z"
+                  deep_allowed: true
+                error: null
+                meta:
+                  version: "3.3"
+                  timestamp: "2025-10-05T14:30:00Z"
+        "402":
+          description: 余额不足
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QapiEnvelope"
+              example:
+                data: null
+                error:
+                  code: "OS.WALLET.INSUFFICIENT"
+                  message_key: "os.wallet.insufficient"
+                  http_status: 402
+                  detail: "Insufficient balance"
+                  timestamp: "2025-10-05T14:30:00Z"
+                meta:
+                  version: "3.3"
+                  timestamp: "2025-10-05T14:30:00Z"
+        "403":
+          $ref: "#/components/responses/PolicyDisabled"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ========================================
+  # Meter（计量）
+  # ========================================
+  /meter/submit:
+    post:
+      summary: 提交用量数据
+      description: |
+        提交实际用量到 UsageBilling 服务。
+        
+        **P0 限制**：写操作禁用，返回 403。
+        
+        **稳定性**：preview（P1 补全 reconcile 语义）
+      operationId: submitMeter
+      tags:
+        - Meter
+      x-qapi-domain: "os.meter"
+      x-qapi-write:
+        status: "disabled"
+        reason: "P0-readonly"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestID"
+        - $ref: "#/components/parameters/XTraceID"
+        - $ref: "#/components/parameters/XTenantID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UsageActual"
+            example:
+              usage_id: "usage-001"
+              tenant_id: "tenant-123"
+              model: "gpt-4"
+              route: "quick"
+              tokens_input: 100
+              tokens_output: 200
+              duration_ms: 1500
+              guardrail_hits: 0
+              credits_actual: 5.75
+              trace_id: "trace-ghi"
+      responses:
+        "200":
+          description: 成功提交用量
+          headers:
+            X-QAPI-Version:
+              $ref: "#/components/headers/X-QAPI-Version"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/QapiEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/MeterSubmitResponse"
+              example:
+                data:
+                  usage_id: "usage-001"
+                  commit_state: "pending_settle"
+                  settle_at: "2025-10-05T15:00:00Z"
+                error: null
+                meta:
+                  version: "3.3"
+                  timestamp: "2025-10-05T14:30:00Z"
+        "403":
+          $ref: "#/components/responses/PolicyDisabled"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ========================================
+  # Policy（合规策略）
+  # ========================================
+  /policy/bundle:
+    get:
+      summary: 获取合规策略包
+      description: |
+        获取指定区域和租户的合规策略包。
+        
+        **缓存策略**：LRU，TTL 1 小时。
+        
+        **降级策略**：
+        - 缓存命中：使用缓存
+        - 缓存未命中 + 远程失败：使用最严默认策略
+        
+        **稳定性**：stable（P0 基线）
+      operationId: getPolicyBundle
+      tags:
+        - Policy
+      x-qapi-domain: "os.policy"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestID"
+        - $ref: "#/components/parameters/XTraceID"
+        - $ref: "#/components/parameters/XTenantID"
+        - name: region
+          in: query
+          required: true
+          schema:
+            type: string
+          description: 部署区域
+          example: "us-east-1"
+        - name: tenant_id
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 租户标识（可选，租户级策略覆盖）
+          example: "tenant-123"
+      responses:
+        "200":
+          description: 成功返回策略包
+          headers:
+            X-QAPI-Version:
+              $ref: "#/components/headers/X-QAPI-Version"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/QapiEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PolicyBundle"
+              example:
+                data:
+                  policy_version: "v1.2.3"
+                  region: "us-east-1"
+                  tenant_id: "tenant-123"
+                  rules:
+                    output_minimize: true
+                    block_sensitive: true
+                    allow_routes: ["quick", "deep"]
+                    retention_days: 90
+                  loaded_at: "2025-10-05T14:00:00Z"
+                error: null
+                meta:
+                  version: "3.3"
+                  timestamp: "2025-10-05T14:30:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ========================================
+  # Timebase（时间基线）
+  # ========================================
+  /timebase/now:
+    get:
+      summary: 获取可信时间
+      description: |
+        获取基于 NTP 同步的可信时间。
+        
+        **降级策略**：
+        - NTP 可用：返回 NTP 时间，`trusted_source=true`
+        - NTP 失败：返回系统时间，`trusted_source=false`，`clock_suspect=true`
+        
+        **稳定性**：stable（P0 基线）
+      operationId: getTime
+      tags:
+        - Timebase
+      x-qapi-domain: "os.timebase"
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XRequestID"
+        - $ref: "#/components/parameters/XTraceID"
+        - $ref: "#/components/parameters/XTenantID"
+      responses:
+        "200":
+          description: 成功返回时间信息
+          headers:
+            X-QAPI-Version:
+              $ref: "#/components/headers/X-QAPI-Version"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/QapiEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/TimeInfo"
+              example:
+                data:
+                  now: "2025-10-05T14:30:00Z"
+                  offset_ms: 15
+                  trusted_source: true
+                  clock_suspect: false
+                  rollover_state: "active"
+                  next_rollover: "2025-10-06T00:00:00Z"
+                error: null
+                meta:
+                  version: "3.3"
+                  timestamp: "2025-10-05T14:30:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ========================================
+  # 健康检查
+  # ========================================
+  /_health:
+    get:
+      summary: Liveness 探针
+      description: 服务存活检查，仅验证进程是否运行
+      operationId: healthCheck
+      tags:
+        - Health
+      x-qapi-domain: "os.health"
+      security: []
+      responses:
+        "200":
+          description: 服务存活
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "OK"
+
+  /_ready:
+    get:
+      summary: Readiness 探针
+      description: |
+        服务就绪检查，验证所有启用的 packs 是否就绪。
+        
+        检查项：
+        - Idempotency：Redis 连接
+        - Audit：Kafka 连接 + WORM 可达
+        - Budget：Wallet 连接
+        - Meter：UsageBilling + Wallet 连接
+        - Policy：Bundle 加载成功
+        - Timebase：NTP 同步（可降级）
+      operationId: readinessCheck
+      tags:
+        - Health
+      x-qapi-domain: "os.health"
+      security: []
+      responses:
+        "200":
+          description: 服务就绪
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "READY"
+        "503":
+          description: 服务未就绪
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "NOT READY: Redis connection failed"
+
+components:
+  parameters:
+    XRequestID:
+      name: X-Request-ID
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: 请求唯一标识
+      example: "550e8400-e29b-41d4-a716-446655440000"
+
+    XTraceID:
+      name: X-Trace-ID
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: 链路追踪标识
+      example: "7f3c2b1a-9d8e-4f5c-b6a7-3e2d1c0b9a8f"
+
+    XTenantID:
+      name: X-Tenant-ID
+      in: header
+      required: true
+      schema:
+        type: string
+      description: 租户标识
+      example: "tenant-123"
+
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        format: uuid
+      description: 幂等键（写操作可选）
+      example: "a1b2c3d4-e5f6-4a5b-8c9d-0e1f2a3b4c5d"
+
+  responses:
+    Unauthorized:
+      description: 未授权（Token 无效或过期）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/QapiEnvelope"
+          example:
+            data: null
+            error:
+              code: "OS.AUTH.UNAUTHORIZED"
+              message_key: "os.auth.unauthorized"
+              http_status: 401
+              detail: "Invalid or expired token"
+              timestamp: "2025-10-05T14:30:00Z"
+            meta:
+              version: "3.3"
+              timestamp: "2025-10-05T14:30:00Z"
+
+    PolicyDisabled:
+      description: 策略禁用（P0 阶段写操作禁用）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/QapiEnvelope"
+          example:
+            data: null
+            error:
+              code: "OS.POLICY.DISABLED"
+              message_key: "os.policy.disabled"
+              http_status: 403
+              detail: "Write operations are disabled in P0 phase"
+              timestamp: "2025-10-05T14:30:00Z"
+            meta:
+              version: "3.3"
+              timestamp: "2025-10-05T14:30:00Z"
+
+    InternalError:
+      description: 内部错误
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/QapiEnvelope"
+          example:
+            data: null
+            error:
+              code: "OS.INTERNAL"
+              message_key: "os.internal"
+              http_status: 500
+              detail: "Internal server error"
+              timestamp: "2025-10-05T14:30:00Z"
+              trace_id: "trace-error-123"
+            meta:
+              version: "3.3"
+              timestamp: "2025-10-05T14:30:00Z"
+
+tags:
+  - name: Capabilities
+    description: 能力公告接口
+  - name: Idempotency
+    description: 幂等检查接口
+  - name: Audit
+    description: 审计事件接口
+  - name: Budget
+    description: 预算管理接口
+  - name: Meter
+    description: 计量上报接口
+  - name: Policy
+    description: 合规策略接口
+  - name: Timebase
+    description: 时间基线接口
+  - name: Health
+    description: 健康检查接口

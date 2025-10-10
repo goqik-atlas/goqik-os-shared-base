@@ -1,0 +1,215 @@
+# Q-OS SharedBase Demo Service Configuration
+# Version: 1.0
+# Purpose: Configuration for demonstrating all 7 packs in P0 phase
+
+# ========================================
+# Server Configuration
+# ========================================
+server:
+  # HTTP server port
+  port: 8080
+  
+  # Timeouts for HTTP server
+  read_timeout: 10s
+  write_timeout: 10s
+  idle_timeout: 60s
+  
+  # Graceful shutdown timeout
+  shutdown_timeout: 30s
+
+# ========================================
+# SharedBase Configuration
+# P0 Phase: All packs enabled with Noop implementations
+# ========================================
+shared_base:
+  # ----------------------------------------
+  # Feature Flags (all enabled for demo)
+  # ----------------------------------------
+  
+  # Capabilities: Ability announcement and version negotiation
+  enable_capabilities: true
+  
+  # Idempotency: Duplicate request protection
+  # P0: Noop always returns "accept"
+  # P1: Redis-based deduplication
+  enable_idempotency: true
+  
+  # Audit: WORM-backed audit trail (5W1H model)
+  # P0: Noop silently discards events
+  # P1: Outbox → Kafka → WORM storage (≥7 years retention)
+  enable_audit: true
+  
+  # Budget: Pre-authorization fund holds
+  # P0: Noop returns "mock-hold-id"
+  # P1: Wallet.Hold integration
+  enable_budget: true
+  
+  # Meter: Actual usage reporting and reconciliation
+  # P0: Noop returns "pending_settle"
+  # P1: UsageBilling + Wallet.Settle integration
+  enable_meter: true
+  
+  # Policy: Compliance policy enforcement
+  # P0: Noop returns strictest policy
+  # P1: Real policy template management
+  enable_policy: true
+  
+  # Timebase: Trusted time and clock synchronization
+  # P0: Noop returns system time with trusted=false
+  # P1: NTP sync + KMS key management
+  enable_timebase: true
+  
+  # ----------------------------------------
+  # Deployment Context
+  # ----------------------------------------
+  
+  # AWS region or equivalent
+  region: us-east-1
+  
+  # Tenant identifier for multi-tenancy
+  tenant_id: demo-tenant
+  
+  # Environment (dev/staging/prod)
+  environment: dev
+
+# ========================================
+# Logging Configuration
+# ========================================
+logging:
+  # Log level: debug, info, warn, error
+  level: info
+  
+  # Log format: json or text
+  # Use "json" in production for structured logging
+  format: json
+  
+  # Include these fields in all log entries
+  default_fields:
+    service: demo-service
+    version: 1.0.0
+
+# ========================================
+# Observability Configuration
+# ========================================
+observability:
+  # Prometheus metrics endpoint
+  metrics:
+    enabled: true
+    path: /metrics
+  
+  # Health check probes
+  health:
+    liveness_path: /_health
+    readiness_path: /_ready
+  
+  # Distributed tracing
+  tracing:
+    enabled: true
+    sample_rate: 1.0  # 100% sampling in demo
+
+# ========================================
+# Feature-Specific Configuration (P1+)
+# ========================================
+# NOTE: These sections are for future P1 upgrades
+# P0 phase uses Noop implementations and ignores these
+
+# Redis configuration for Idempotency (P1)
+redis:
+  addr: localhost:6379
+  password: ""
+  db: 0
+  ttl: 86400  # 24 hours
+
+# Kafka configuration for Audit (P1)
+kafka:
+  brokers:
+    - localhost:9092
+  topic: audit-events
+  producer:
+    compression: gzip
+    batch_size: 1000
+    linger_ms: 10
+
+# WORM storage for Audit (P1)
+worm:
+  enabled: false  # P0: disabled
+  storage: s3
+  bucket: audit-worm
+  retention_years: 7
+
+# Wallet integration for Budget (P1)
+wallet:
+  endpoint: http://wallet:8080
+  timeout: 5s
+  retry:
+    max_attempts: 3
+    backoff: exponential
+
+# UsageBilling integration for Meter (P1)
+usage_billing:
+  endpoint: http://usagebilling:8080
+  timeout: 5s
+  retry:
+    max_attempts: 3
+    backoff: exponential
+
+# Policy templates (P1)
+policy:
+  cache_ttl: 3600  # 1 hour
+  templates:
+    us-east-1: /policies/us-east-1.yaml
+    eu-west-1: /policies/eu-west-1.yaml
+    ap-southeast-1: /policies/ap-southeast-1.yaml
+
+# NTP servers for Timebase (P1)
+timebase:
+  ntp_servers:
+    - time.google.com
+    - time.cloudflare.com
+  sync_interval: 300  # 5 minutes
+  max_drift_ms: 1000  # Maximum acceptable drift
+
+# ========================================
+# Security Configuration
+# ========================================
+security:
+  # CORS settings
+  cors:
+    enabled: true
+    allowed_origins:
+      - http://localhost:3000
+      - http://localhost:8080
+    allowed_methods:
+      - GET
+      - POST
+      - DELETE
+      - OPTIONS
+    allowed_headers:
+      - Content-Type
+      - Authorization
+      - X-Request-ID
+      - X-Trace-ID
+      - X-Tenant-ID
+      - Idempotency-Key
+  
+  # Rate limiting (P1)
+  rate_limit:
+    enabled: false  # P0: disabled
+    requests_per_second: 100
+    burst: 200
+
+# ========================================
+# Demo-Specific Settings
+# ========================================
+demo:
+  # Simulate processing delays
+  simulate_delays: false
+  
+  # Mock responses
+  mock_charge_processing: true
+  mock_user_deletion: true
+  
+  # Cache settings for demo
+  response_cache:
+    enabled: false  # P0: disabled
+    ttl: 300  # 5 minutes

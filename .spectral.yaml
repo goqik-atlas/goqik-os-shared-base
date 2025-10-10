@@ -1,0 +1,51 @@
+# .spectral.yaml  —— GoQik OS Shared Base · P0
+extends:
+  - "spectral:oas"
+
+rules:
+  qapi-profile-required:
+    description: 每个契约必须声明 info.x-qapi-profile="3.3"
+    message: "info.x-qapi-profile must be '3.3'"
+    given: "$.info"
+    severity: error
+    then:
+      field: "x-qapi-profile"
+      function: pattern
+      functionOptions:
+        match: "3\\.3"
+
+  qapi-version-header:
+    description: 必须定义组件头 X-QAPI-Version 且枚举为 3.3
+    given: "$.components.headers"
+    severity: error
+    then:
+      field: "X-QAPI-Version.schema.enum[0]"
+      function: pattern
+      functionOptions:
+        match: "3\\.3"
+
+  qapi-domain-on-operations:
+    description: 每个 operation 必须声明 x-qapi-domain
+    given: "$.paths.*.*"
+    severity: error
+    then:
+      field: "x-qapi-domain"
+      function: truthy
+
+  qapi-disabled-writes:
+    description: P0 阶段所有写操作必须禁用（x-qapi-write.status=disabled）
+    given: "$.paths.*[?(@property === 'post' || @property === 'put' || @property === 'patch' || @property === 'delete')]"
+    severity: error
+    then:
+      field: "x-qapi-write.status"
+      function: pattern
+      functionOptions:
+        match: "disabled"
+
+  qapi-write-has-403:
+    description: 写操作被禁用时应提供 403 错误响应（QapiError）
+    given: "$.paths.*[?(@property === 'post' || @property === 'put' || @property === 'patch' || @property === 'delete')]"
+    severity: warn
+    then:
+      field: "responses.403"
+      function: truthy

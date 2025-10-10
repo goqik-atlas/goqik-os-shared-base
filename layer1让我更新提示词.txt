@@ -1,0 +1,579 @@
+core/abi/*.go 文件已经添加到项目知识库中，需要在提示词中反应出来
+
+完全正确！让我更新提示词：
+
+markdown
+# Layer 1: 核心协议层生成提示词
+
+## 角色
+你是 Go 系统架构专家，精通 Q-API 3.3 协议和中间件设计模式。
+
+## 任务
+根据 ADR-001 Q-OS_SharedBase_P0 v1.1 规范，生成 core/qapi 和 core/middleware 的完整代码。
+
+## 🔍 前置条件检查
+
+**CRITICAL: 在生成任何代码之前，必须先执行以下步骤：**
+
+1. **搜索项目知识库获取 Layer 0（ABI）定义**
+使用 project_knowledge_search 工具查询：
+
+query: "core/abi errors.go QapiError QapiEnvelope ErrorCode"
+query: "core/abi capabilities.go OsCapabilities CapabilityStatus"
+query: "core/abi audit.go AuditEvent OutboxItem"
+query: "core/abi usage.go UsageEstimate UsageActual"
+query: "core/abi policy.go PolicyBundle KeysetStatus"
+
+2. **确认已获取以下 ABI 类型定义**
+   - ✅ `abi.QapiEnvelope` 结构
+   - ✅ `abi.QapiError` 结构
+   - ✅ `abi.QapiMeta` 结构
+   - ✅ `abi.ErrorCodeUnauthorized` 等 11 个错误码常量
+   - ✅ `abi.MessageKey*` 常量
+   - ✅ `abi.HTTPStatus*` 常量
+
+3. **确认模块导入路径**
+   - 默认模块路径：`goqik-os-shared-base`
+   - Layer 1 导入 ABI：`import "goqik-os-shared-base/core/abi"`
+
+**如果无法从项目知识库获取 ABI 定义，立即停止并告知用户。**
+
+---
+
+## 目录结构
+core/
+├── abi/              # ✅ 已完成（Layer 0 - 在项目知识库中）
+│   ├── capabilities.go
+│   ├── audit.go
+│   ├── usage.go
+│   ├── policy.go
+│   └── errors.go     # 包含所有 ErrorCode* 和 MessageKey* 常量
+│
+├── qapi/             # 🎯 本次生成
+│   ├── headers.go    # 标准请求头常量
+│   ├── meta.go       # 元数据构造函数（使用 abi.QapiMeta）
+│   ├── errors.go     # 错误工厂函数（使用 abi.QapiError）
+│   └── envelope.go   # QapiEnvelope 构造函数（使用 abi.QapiEnvelope）
+│
+└── middleware/       # 🎯 本次生成
+├── tracing.go    # trace_id/request_id 提取
+├── idempotency.go # Idempotency-Key 提取
+└── envelope.go   # 响应包装中间件（使用 abi.QapiEnvelope）
+
+
+---
+
+## 代码要求
+
+### 通用规范
+1. **包声明与生成标记**
+```go
+   // Code generated for Q-OS Layer 1; DO NOT EDIT manually without reviewing ADR-001.
+   package qapi  // 或 package middleware
+依赖限制
+✅ 允许：标准库（net/http、context、time、encoding/json）
+✅ 允许：goqik-os-shared-base/core/abi 包（必须导入）
+❌ 禁止：任何第三方库
+ABI 类型使用规范
+✅ 必须使用 abi.QapiError（不要重新定义）
+✅ 必须使用 abi.QapiEnvelope（不要重新定义）
+✅ 必须使用 abi.ErrorCode* 常量（不要硬编码字符串）
+✅ 必须使用 abi.MessageKey* 常量
+✅ 必须使用 abi.HTTPStatus* 常量
+错误处理
+必须使用 abi.ErrorCode* 常量
+错误信息必须包含 trace_id
+导出符号
+所有导出函数必须有详细文档注释
+标注稳定性：// @stability: stable
+📁 core/qapi/headers.go
+职责：定义 Q-API 3.3 标准请求头常量
+
+注意：此文件不依赖 ABI，仅定义常量
+
+必须定义的常量：
+
+go
+package qapi
+
+// Q-API 3.3 标准请求头
+const (
+	// HeaderQAPIVersion Q-API 协议版本，固定 "3.3"
+	HeaderQAPIVersion = "X-QAPI-Version"
+
+	// HeaderRequestID 请求唯一标识（UUID）
+	HeaderRequestID = "X-Request-ID"
+
+	// HeaderTraceID 分布式追踪标识（UUID）
+	HeaderTraceID = "X-Trace-ID"
+
+	// HeaderTenantID 租户标识
+	HeaderTenantID = "X-Tenant-ID"
+
+	// HeaderIdempotencyKey 幂等键（可选）
+	HeaderIdempotencyKey = "Idempotency-Key"
+)
+
+// QAPIVersion Q-API 协议版本号
+const QAPIVersion = "3.3"
+要求：
+
+常量名使用 PascalCase
+所有常量必须有详细注释
+常量值与 abi-v1.yaml 完全一致
+📁 core/qapi/meta.go
+职责：构造响应元数据（使用 ABI 定义的 abi.QapiMeta）
+
+CRITICAL: 必须先搜索项目知识库获取 abi.QapiMeta 定义
+
+必须实现的函数：
+
+go
+package qapi
+
+import (
+	"time"
+	"goqik-os-shared-base/core/abi"  // ← 必须导入
+)
+
+// NewMeta 创建响应元数据
+// @stability: stable
+func NewMeta(requestID string) abi.QapiMeta {
+	var reqID *string
+	if requestID != "" {
+		reqID = &requestID
+	}
+	
+	return abi.QapiMeta{  // ← 使用 abi.QapiMeta，不是重新定义
+		Version:   QAPIVersion,
+		Timestamp: time.Now().UTC(),
+		RequestID: reqID,
+	}
+}
+实现要求：
+
+使用 abi.QapiMeta 类型（从项目知识库获取定义）
+Version 固定为 "3.3"
+Timestamp 使用 time.Now().UTC()
+RequestID 使用指针类型，允许为空
+📁 core/qapi/errors.go
+职责：提供错误构造工厂函数（使用 ABI 定义的类型和常量）
+
+CRITICAL: 必须先搜索项目知识库获取：
+
+abi.QapiError 结构定义
+abi.ErrorCode* 常量（11 个）
+abi.MessageKey* 常量（11 个）
+abi.HTTPStatus* 常量
+必须实现的函数：
+
+go
+package qapi
+
+import (
+	"time"
+	"goqik-os-shared-base/core/abi"  // ← 必须导入
+)
+
+// NewError 创建标准错误
+// @stability: stable
+func NewError(code, detail string, httpStatus int) *abi.QapiError {
+	return &abi.QapiError{  // ← 使用 abi.QapiError
+		Code:       code,
+		Detail:     detail,
+		HTTPStatus: httpStatus,
+		Timestamp:  time.Now().UTC(),
+	}
+}
+
+// NewErrorWithTrace 创建带 trace_id 的错误
+// @stability: stable
+func NewErrorWithTrace(code, detail, traceID string, httpStatus int) *abi.QapiError {
+	err := NewError(code, detail, httpStatus)
+	err.TraceID = traceID
+	return err
+}
+预定义错误工厂（11 个 - 必须使用 ABI 常量）：
+
+go
+// 认证错误
+func Unauthorized(detail string) *abi.QapiError {
+	return NewError(
+		abi.ErrorCodeUnauthorized,      // ← 从项目知识库获取
+		detail,
+		abi.HTTPStatusUnauthorized,     // ← 从项目知识库获取
+	)
+}
+
+func Forbidden(detail string) *abi.QapiError {
+	return NewError(
+		abi.ErrorCodeForbidden,
+		detail,
+		abi.HTTPStatusForbidden,
+	)
+}
+
+// 策略错误
+func PolicyDisabled(detail string) *abi.QapiError {
+	return NewError(
+		abi.ErrorCodePolicyDisabled,
+		detail,
+		abi.HTTPStatusForbidden,
+	)
+}
+
+// ... 其余 8 个工厂函数（使用对应的 abi.ErrorCode* 常量）
+要求：
+
+必须使用 abi.ErrorCode* 常量（不要硬编码 "OS.AUTH.UNAUTHORIZED"）
+必须使用 abi.HTTPStatus* 常量（不要硬编码 401）
+所有工厂函数内部调用 NewError()
+Timestamp 自动填充为当前 UTC 时间
+📁 core/qapi/envelope.go
+职责：构造符合 Q-API 3.3 的标准响应信封（使用 ABI 定义的类型）
+
+CRITICAL: 必须先搜索项目知识库获取 abi.QapiEnvelope 定义
+
+必须实现的函数：
+
+go
+package qapi
+
+import "goqik-os-shared-base/core/abi"
+
+// OK 构造成功响应
+// @stability: stable
+func OK(data interface{}) *abi.QapiEnvelope {
+	return &abi.QapiEnvelope{  // ← 使用 abi.QapiEnvelope
+		Data:  data,
+		Error: nil,
+		Meta:  NewMeta(""),
+	}
+}
+
+// OKWithRequestID 构造带 request_id 的成功响应
+// @stability: stable
+func OKWithRequestID(data interface{}, requestID string) *abi.QapiEnvelope {
+	return &abi.QapiEnvelope{
+		Data:  data,
+		Error: nil,
+		Meta:  NewMeta(requestID),
+	}
+}
+
+// Fail 构造错误响应
+// @stability: stable
+func Fail(err *abi.QapiError) *abi.QapiEnvelope {
+	return &abi.QapiEnvelope{
+		Data:  nil,
+		Error: err,
+		Meta:  NewMeta(""),
+	}
+}
+
+// FailWithRequestID 构造带 request_id 的错误响应
+// @stability: stable
+func FailWithRequestID(err *abi.QapiError, requestID string) *abi.QapiEnvelope {
+	return &abi.QapiEnvelope{
+		Data:  nil,
+		Error: err,
+		Meta:  NewMeta(requestID),
+	}
+}
+要求：
+
+使用 abi.QapiEnvelope 类型（从项目知识库获取定义）
+OK() 中 error 字段必须为 nil
+Fail() 中 data 字段必须为 nil
+Meta 使用 NewMeta() 函数构造
+📁 core/middleware/tracing.go
+职责：提取追踪标识到 context
+
+必须实现的中间件：
+
+go
+package middleware
+
+import (
+	"context"
+	"net/http"
+	"github.com/google/uuid"
+	"goqik-os-shared-base/core/qapi"
+)
+
+type contextKey string
+
+const (
+	contextKeyTraceID   contextKey = "qapi.trace_id"
+	contextKeyRequestID contextKey = "qapi.request_id"
+)
+
+// Tracing 中间件：提取 trace_id 和 request_id
+// @stability: stable
+func Tracing(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 提取或生成 trace_id
+		traceID := r.Header.Get(qapi.HeaderTraceID)
+		if traceID == "" {
+			traceID = uuid.New().String()
+		}
+		
+		// 提取或生成 request_id
+		requestID := r.Header.Get(qapi.HeaderRequestID)
+		if requestID == "" {
+			requestID = uuid.New().String()
+		}
+		
+		// 注入到 context
+		ctx := context.WithValue(r.Context(), contextKeyTraceID, traceID)
+		ctx = context.WithValue(ctx, contextKeyRequestID, requestID)
+		
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// GetTraceID 从 context 获取 trace_id
+func GetTraceID(ctx context.Context) string {
+	if v := ctx.Value(contextKeyTraceID); v != nil {
+		return v.(string)
+	}
+	return ""
+}
+
+// GetRequestID 从 context 获取 request_id
+func GetRequestID(ctx context.Context) string {
+	if v := ctx.Value(contextKeyRequestID); v != nil {
+		return v.(string)
+	}
+	return ""
+}
+要求：
+
+Context 键必须使用私有类型（防止冲突）
+自动生成的 UUID 必须符合 RFC 4122
+辅助函数返回空字符串而非 panic
+📁 core/middleware/idempotency.go
+职责：提取幂等键到 context（不做验证）
+
+必须实现的中间件：
+
+go
+package middleware
+
+import (
+	"context"
+	"net/http"
+	"goqik-os-shared-base/core/qapi"
+)
+
+const contextKeyIdempotencyKey contextKey = "qapi.idempotency_key"
+
+// Idempotency 中间件：提取 Idempotency-Key
+// @stability: stable
+func Idempotency(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.Header.Get(qapi.HeaderIdempotencyKey)
+		if key != "" {
+			ctx := context.WithValue(r.Context(), contextKeyIdempotencyKey, key)
+			r = r.WithContext(ctx)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// GetIdempotencyKey 从 context 获取幂等键
+func GetIdempotencyKey(ctx context.Context) string {
+	if v := ctx.Value(contextKeyIdempotencyKey); v != nil {
+		return v.(string)
+	}
+	return ""
+}
+
+// HasIdempotencyKey 检查是否存在幂等键
+func HasIdempotencyKey(ctx context.Context) bool {
+	return ctx.Value(contextKeyIdempotencyKey) != nil
+}
+要求：
+
+不做幂等性检查（留给 Pack 实现）
+不做UUID 格式验证
+仅负责提取和存储
+📁 core/middleware/envelope.go
+职责：自动将 HTTP 响应包装为 Q-API 信封
+
+CRITICAL: 必须先搜索项目知识库获取 abi.QapiEnvelope 定义
+
+必须实现的中间件：
+
+go
+package middleware
+
+import (
+	"encoding/json"
+	"net/http"
+	"goqik-os-shared-base/core/abi"
+	"goqik-os-shared-base/core/qapi"
+)
+
+// Envelope 中间件：统一响应格式
+// @stability: stable
+func Envelope(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 创建响应包装器
+		rw := &responseWriter{
+			ResponseWriter: w,
+			statusCode:     http.StatusOK,
+		}
+		
+		// 添加标准响应头
+		w.Header().Set(qapi.HeaderQAPIVersion, qapi.QAPIVersion)
+		w.Header().Set("Content-Type", "application/json")
+		
+		// 捕获 panic 并转换为错误信封
+		defer func() {
+			if err := recover(); err != nil {
+				requestID := GetRequestID(r.Context())
+				traceID := GetTraceID(r.Context())
+				
+				qerr := qapi.Internal("Internal server error")
+				qerr.TraceID = traceID
+				
+				envelope := qapi.FailWithRequestID(qerr, requestID)
+				w.WriteHeader(http.StatusInternalServerError)
+				json.NewEncoder(w).Encode(envelope)
+			}
+		}()
+		
+		next.ServeHTTP(rw, r)
+	})
+}
+
+type responseWriter struct {
+	http.ResponseWriter
+	statusCode int
+}
+
+func (rw *responseWriter) WriteHeader(code int) {
+	rw.statusCode = code
+	rw.ResponseWriter.WriteHeader(code)
+}
+要求：
+
+使用 abi.QapiEnvelope 类型
+添加 X-QAPI-Version: 3.3 响应头
+设置 Content-Type: application/json
+处理 panic 并转换为 Internal() 错误
+保留原始 HTTP 状态码
+测试要求
+每个文件必须有对应的 *_test.go 文件，包含：
+
+1. headers_test.go
+go
+func TestConstants(t *testing.T)
+2. meta_test.go
+go
+func TestNewMeta(t *testing.T)
+func TestNewMetaWithEmptyRequestID(t *testing.T)
+3. errors_test.go
+go
+func TestNewError(t *testing.T)
+func TestUnauthorized(t *testing.T)
+// ... 测试所有 11 个工厂函数
+func TestErrorUsesABIConstants(t *testing.T)  // 验证使用了 abi 包的常量
+4. envelope_test.go
+go
+func TestOK(t *testing.T)
+func TestFail(t *testing.T)
+func TestOKWithRequestID(t *testing.T)
+5. middleware_test.go
+go
+func TestEnvelopeMiddleware(t *testing.T)
+func TestTracingMiddleware(t *testing.T)
+func TestIdempotencyMiddleware(t *testing.T)
+func TestPanicRecovery(t *testing.T)
+测试覆盖率要求：
+
+核心逻辑 ≥ 90%
+边界条件（nil、空字符串、超长输入）
+并发安全性测试
+验收标准
+生成代码后必须通过：
+
+bash
+# 1. 编译检查
+□ go build ./core/qapi
+□ go build ./core/middleware
+
+# 2. 测试检查
+□ go test ./core/qapi -v
+□ go test ./core/middleware -v
+□ go test ./core/... -race  # 并发检查
+
+# 3. 静态分析
+□ go vet ./core/...
+
+# 4. 依赖检查
+□ go list -m all  # 确认只依赖标准库和 core/abi
+
+# 5. ABI 使用检查
+□ 确认使用 abi.QapiError（而非重新定义）
+□ 确认使用 abi.ErrorCode* 常量（而非硬编码字符串）
+□ 确认所有类型从 core/abi 导入
+
+# 6. 文档检查
+□ 所有导出符号有注释
+□ 每个包有 doc.go
+输出要求
+请按以下顺序逐个文件生成完整代码：
+
+core/qapi/headers.go（最简单，先定义常量，不依赖 ABI）
+core/qapi/meta.go（使用 abi.QapiMeta）
+core/qapi/errors.go（使用 abi.QapiError 和 abi.ErrorCode*）
+core/qapi/envelope.go（使用 abi.QapiEnvelope）
+core/middleware/tracing.go（使用 qapi 常量）
+core/middleware/idempotency.go（使用 qapi 常量）
+core/middleware/envelope.go（使用 abi.QapiEnvelope 和 qapi 工厂函数）
+每个文件生成前必须：
+
+✅ 使用 project_knowledge_search 搜索相关 ABI 定义
+✅ 确认获取到必要的类型和常量
+✅ 在代码中正确导入 goqik-os-shared-base/core/abi
+✅ 使用 ABI 类型而非重新定义
+每个文件必须：
+
+完整可编译
+包含详细注释
+符合 Go 最佳实践
+遵循 ADR-001 规范
+正确使用 ABI 包的类型和常量
+参考文档
+ADR-001 Q-OS_SharedBase_P0 v1.1（在项目知识库）
+docs/api/abi-v1.yaml（在项目知识库）
+docs/api/error-codes.yaml（在项目知识库）
+core/abi/*.go（在项目知识库 - 必须先搜索）
+Q-API 3.3 标准（统一信封与错误码规范）
+⚠️ 关键提醒
+在生成任何 Layer 1 代码之前，必须先执行 project_knowledge_search 获取 Layer 0 的定义！
+
+如果无法获取 ABI 定义，必须停止并告知用户：
+
+"无法从项目知识库获取 core/abi 定义，请确认以下文件已上传到项目 Knowledge：
+- core/abi/errors.go
+- core/abi/capabilities.go
+- core/abi/audit.go
+- core/abi/usage.go
+- core/abi/policy.go"
+开始生成 Layer 1 代码。
+
+
+---
+
+## ✅ 更新要点总结
+
+1. **在 "前置条件检查" 章节**：明确要求先搜索项目知识库
+2. **在每个文件说明中**：添加 "CRITICAL: 必须先搜索..." 提示
+3. **在代码示例中**：展示如何使用 `abi.*` 类型
+4. **在验收标准中**：增加 "ABI 使用检查" 项目
+5. **在输出要求中**：强调每个文件生成前必须先搜索 ABI
+
+现在提示词已经明确反映了 ABI 包的依赖关系！

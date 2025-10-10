@@ -1,0 +1,263 @@
+# docs/api/error-codes.yaml
+# Q-OS 错误码注册表
+# 版本: 1.0.0
+# 遵循 ADR-001 Q-OS_SharedBase_P0 v1.1 第 6 节规范
+
+metadata:
+  version: "1.0.0"
+  last_updated: "2025-10-06"
+  specification: "ADR-001 Q-OS_SharedBase_P0 v1.1"
+  format: "OS.<SERVICE>.<CAUSE>"
+
+error_codes:
+  # ============================================
+  # 认证服务 (AUTH)
+  # ============================================
+  - code: "OS.AUTH.UNAUTHORIZED"
+    http_status: 401
+    message_key: "os.auth.unauthorized"
+    retryable: false
+    description: "Token 无效或过期，需要重新认证"
+    examples:
+      - "Bearer token missing in Authorization header"
+      - "JWT signature verification failed"
+      - "Token expired (exp claim < current time)"
+      - "Invalid token format or structure"
+
+  - code: "OS.AUTH.FORBIDDEN"
+    http_status: 403
+    message_key: "os.auth.forbidden"
+    retryable: false
+    description: "认证成功但缺少操作权限"
+    examples:
+      - "User lacks required role for resource access"
+      - "API key doesn't have permission for this endpoint"
+      - "Cross-tenant access denied"
+      - "Resource owner mismatch"
+
+  # ============================================
+  # 策略引擎 (POLICY)
+  # ============================================
+  - code: "OS.POLICY.DISABLED"
+    http_status: 403
+    message_key: "os.policy.disabled"
+    retryable: false
+    description: "策略明确禁止该操作"
+    examples:
+      - "Admin disabled API access for tenant"
+      - "Feature flag is OFF for this environment"
+      - "Service maintenance mode active"
+      - "Compliance policy blocks cross-region transfer"
+
+  # ============================================
+  # 幂等性控制 (IDEMPOTENCY)
+  # ============================================
+  - code: "OS.IDEMPOTENCY.REPLAY"
+    http_status: 409
+    message_key: "os.idempotency.replay"
+    retryable: false
+    description: "检测到重放请求，返回原始响应"
+    examples:
+      - "Idempotency-Key already processed with different payload"
+      - "Duplicate transaction ID detected within 24h window"
+      - "Request fingerprint matches existing operation"
+
+  # ============================================
+  # 计费服务 (BILLING)
+  # ============================================
+  - code: "OS.BILLING.HOLD_FAILED"
+    http_status: 402
+    message_key: "os.billing.hold_failed"
+    retryable: true
+    description: "预授权资金冻结失败"
+    examples:
+      - "Insufficient funds in wallet for pre-authorization"
+      - "Credit card declined by payment gateway"
+      - "Daily transaction limit exceeded"
+      - "Payment provider timeout during hold request"
+
+  - code: "OS.BILLING.SETTLE_FAILED"
+    http_status: 500
+    message_key: "os.billing.settle_failed"
+    retryable: true
+    description: "最终结算失败，需要人工介入"
+    examples:
+      - "Hold expired before settlement could complete"
+      - "Account frozen during settlement window"
+      - "Payment gateway returned non-retryable error"
+      - "Currency conversion service unavailable"
+
+  # ============================================
+  # 钱包服务 (WALLET)
+  # ============================================
+  - code: "OS.WALLET.INSUFFICIENT"
+    http_status: 402
+    message_key: "os.wallet.insufficient"
+    retryable: false
+    description: "钱包余额不足以完成操作"
+    examples:
+      - "Available balance < requested amount"
+      - "Credits expired or reserved for other transactions"
+      - "Promotional balance cannot be used for this operation"
+      - "Multi-currency wallet lacks specified currency"
+
+  # ============================================
+  # 限流控制 (RATE_LIMIT)
+  # ============================================
+  - code: "OS.RATE_LIMIT"
+    http_status: 429
+    message_key: "os.rate_limit"
+    retryable: true
+    description: "请求频率超过限制，需要等待"
+    examples:
+      - "API rate limit exceeded: 1000 req/min"
+      - "Concurrent connection limit reached"
+      - "Burst quota exhausted, throttled to sustained rate"
+      - "Per-user daily quota exceeded"
+
+  # ============================================
+  # 系统内部错误 (INTERNAL)
+  # ============================================
+  - code: "OS.INTERNAL"
+    http_status: 500
+    message_key: "os.internal"
+    retryable: true
+    description: "服务内部错误，已记录日志"
+    examples:
+      - "Unhandled exception in business logic"
+      - "Database connection pool exhausted"
+      - "Downstream service returned invalid response"
+      - "Memory allocation failed"
+
+  # ============================================
+  # 审计服务 (AUDIT)
+  # ============================================
+  - code: "OS.AUDIT.WORM_FAILED"
+    http_status: 500
+    message_key: "os.audit.worm_failed"
+    retryable: true
+    description: "审计日志写入失败（WORM 存储故障）"
+    examples:
+      - "WORM storage backend unavailable"
+      - "Audit log queue full, backpressure applied"
+      - "Cryptographic signing of audit entry failed"
+      - "Write-once verification mismatch"
+
+  # ============================================
+  # 时间基础设施 (TIMEBASE)
+  # ============================================
+  - code: "OS.TIMEBASE.UNTRUSTED"
+    http_status: 503
+    message_key: "os.timebase.untrusted"
+    retryable: true
+    description: "可信时间源不可用或时钟漂移过大"
+    examples:
+      - "NTP servers unreachable for sync"
+      - "Clock skew exceeds safety threshold (>300s)"
+      - "TSA timestamp validation failed"
+      - "Hardware security module clock desync"
+
+# ============================================
+# i18n 模板定义
+# ============================================
+i18n_templates:
+  zh-CN:
+    os:
+      auth:
+        unauthorized: "身份认证失败，请重新登录"
+        forbidden: "权限不足，请联系管理员开通访问权限"
+      
+      policy:
+        disabled: "此功能已被策略禁用，请联系系统管理员"
+      
+      idempotency:
+        replay: "检测到重复请求，已返回原始处理结果"
+      
+      billing:
+        hold_failed: "资金预授权失败，请检查支付方式或余额"
+        settle_failed: "结算处理失败，我们将尽快处理并通知您"
+      
+      wallet:
+        insufficient: "钱包余额不足，请充值后重试"
+      
+      rate_limit: "请求过于频繁，请稍后再试（{retry_after}秒后可重试）"
+      
+      internal: "服务暂时不可用，请稍后重试或联系技术支持"
+      
+      audit:
+        worm_failed: "审计日志记录失败，操作已回滚以确保合规性"
+      
+      timebase:
+        untrusted: "时间同步服务异常，请稍后重试"
+
+  en-US:
+    os:
+      auth:
+        unauthorized: "Authentication failed, please login again"
+        forbidden: "Insufficient permissions, please contact administrator"
+      
+      policy:
+        disabled: "This feature is disabled by policy, please contact system administrator"
+      
+      idempotency:
+        replay: "Duplicate request detected, returning original result"
+      
+      billing:
+        hold_failed: "Payment pre-authorization failed, please check payment method or balance"
+        settle_failed: "Settlement processing failed, we will handle this and notify you soon"
+      
+      wallet:
+        insufficient: "Insufficient wallet balance, please top up and retry"
+      
+      rate_limit: "Too many requests, please try again later (retry after {retry_after}s)"
+      
+      internal: "Service temporarily unavailable, please retry later or contact support"
+      
+      audit:
+        worm_failed: "Audit log write failed, operation rolled back for compliance"
+      
+      timebase:
+        untrusted: "Time synchronization service unavailable, please retry later"
+
+# ============================================
+# 使用说明
+# ============================================
+usage_guidelines:
+  error_response_format: |
+    {
+      "error": {
+        "code": "OS.AUTH.UNAUTHORIZED",
+        "message": "身份认证失败，请重新登录",
+        "request_id": "req_123abc",
+        "timestamp": "2025-10-06T10:30:00Z",
+        "details": {
+          "reason": "Token expired",
+          "expired_at": "2025-10-06T10:00:00Z"
+        }
+      }
+    }
+  
+  retry_logic: |
+    - retryable=true: 使用指数退避重试（初始 1s，最大 32s）
+    - retryable=false: 不要重试，修正请求参数或权限后再调用
+    - HTTP 429: 遵守 Retry-After 响应头
+    - HTTP 503: 使用断路器模式，快速失败
+
+  http_status_mapping:
+    "401": "认证失败（缺少或无效凭证）"
+    "402": "需要付费或余额不足"
+    "403": "已认证但无权限/被策略禁止"
+    "409": "资源状态冲突（幂等性/并发控制）"
+    "429": "请求限流"
+    "500": "服务器内部错误"
+    "503": "服务暂时不可用（维护/过载）"
+
+  extension_rules: |
+    1. 新增错误码必须遵循 OS.<SERVICE>.<CAUSE> 格式
+    2. HTTP 状态码选择必须符合 RFC 7231 语义
+    3. message_key 必须在 i18n_templates 中有对应翻译
+    4. retryable 判断原则：
+       - 网络/超时/临时故障 = true
+       - 认证/授权/验证/业务规则 = false
+    5. examples 至少提供 2 个典型场景
+    6. 变更需更新 metadata.version 和 last_updated

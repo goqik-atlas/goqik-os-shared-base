@@ -1,0 +1,33 @@
+﻿# Layer 4 标签信息
+
+标签名称: layer4-demo-service-p0-v1.0
+创建时间: 2025-10-06 18:53:16
+创建者: 自动生成
+描述: Q-OS SharedBase P0 Demo Service 完整演示
+
+## 包含的文件
+- README.md (完整使用文档)
+- config.yaml (配置文件)
+- main.go (主程序)
+- handlers/hello.go (Capabilities + Timebase 演示)
+- handlers/charge.go (Idempotency + Budget + Meter 演示)
+- handlers/admin.go (Policy + Audit 演示)
+- handlers/health.go (健康检查)
+
+## 验证状态
+- 编译:  通过
+- 运行:  通过
+- 测试:  所有端点通过
+- 规范:  符合 ADR-001
+
+## 测试摘要
+- /_health: 200 OK
+- /_ready: READY
+- /hello: 返回 7 个启用功能
+- /charge: 完整 Budget + Meter 流程
+- /admin/users/:id: Policy + Audit 记录
+
+## P0 阶段特征
+- 所有 packs 使用 Noop 实现
+- 代码结构为生产就绪
+- P1 升级仅需替换实现，无需改代码

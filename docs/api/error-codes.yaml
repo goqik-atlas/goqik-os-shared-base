@@ -1,0 +1,152 @@
+﻿# docs/api/error-codes.yaml
+# Q-OS 错误码注册表
+# 版本: 1.0.0
+
+metadata:
+  version: "1.0.0"
+  last_updated: "2025-10-06"
+  specification: "ADR-001 Q-OS_SharedBase_P0 v1.1"
+
+error_codes:
+  - code: "OS.AUTH.UNAUTHORIZED"
+    http_status: 401
+    message_key: "os.auth.unauthorized"
+    retryable: false
+    description: "Token 无效或过期"
+    examples:
+      - "Bearer token missing"
+      - "JWT signature failed"
+      - "Token expired"
+
+  - code: "OS.AUTH.FORBIDDEN"
+    http_status: 403
+    message_key: "os.auth.forbidden"
+    retryable: false
+    description: "权限不足"
+    examples:
+      - "User lacks required role"
+      - "Cross-tenant access denied"
+
+  - code: "OS.POLICY.DISABLED"
+    http_status: 403
+    message_key: "os.policy.disabled"
+    retryable: false
+    description: "策略禁止该操作"
+    examples:
+      - "Admin disabled API access"
+      - "Feature flag is OFF"
+
+  - code: "OS.IDEMPOTENCY.REPLAY"
+    http_status: 409
+    message_key: "os.idempotency.replay"
+    retryable: false
+    description: "重放请求检测"
+    examples:
+      - "Idempotency-Key already processed"
+      - "Duplicate transaction ID"
+
+  - code: "OS.BILLING.HOLD_FAILED"
+    http_status: 402
+    message_key: "os.billing.hold_failed"
+    retryable: true
+    description: "预授权冻结失败"
+    examples:
+      - "Insufficient funds"
+      - "Credit card declined"
+
+  - code: "OS.BILLING.SETTLE_FAILED"
+    http_status: 500
+    message_key: "os.billing.settle_failed"
+    retryable: true
+    description: "结算失败"
+    examples:
+      - "Hold expired before settlement"
+      - "Payment gateway error"
+
+  - code: "OS.WALLET.INSUFFICIENT"
+    http_status: 402
+    message_key: "os.wallet.insufficient"
+    retryable: false
+    description: "钱包余额不足"
+    examples:
+      - "Available balance too low"
+      - "Credits expired"
+
+  - code: "OS.RATE_LIMIT"
+    http_status: 429
+    message_key: "os.rate_limit"
+    retryable: true
+    description: "请求频率超限"
+    examples:
+      - "API rate limit exceeded"
+      - "Concurrent connection limit reached"
+
+  - code: "OS.INTERNAL"
+    http_status: 500
+    message_key: "os.internal"
+    retryable: true
+    description: "服务内部错误"
+    examples:
+      - "Unhandled exception"
+      - "Database connection failed"
+
+  - code: "OS.AUDIT.WORM_FAILED"
+    http_status: 500
+    message_key: "os.audit.worm_failed"
+    retryable: true
+    description: "审计日志写入失败"
+    examples:
+      - "WORM storage unavailable"
+      - "Audit queue full"
+
+  - code: "OS.TIMEBASE.UNTRUSTED"
+    http_status: 503
+    message_key: "os.timebase.untrusted"
+    retryable: true
+    description: "时间源不可信"
+    examples:
+      - "NTP servers unreachable"
+      - "Clock skew too large"
+
+i18n_templates:
+  zh-CN:
+    os:
+      auth:
+        unauthorized: "身份认证失败，请重新登录"
+        forbidden: "权限不足，请联系管理员"
+      policy:
+        disabled: "此功能已被禁用"
+      idempotency:
+        replay: "检测到重复请求"
+      billing:
+        hold_failed: "资金预授权失败"
+        settle_failed: "结算处理失败"
+      wallet:
+        insufficient: "钱包余额不足"
+      rate_limit: "请求过于频繁，请稍后重试"
+      internal: "服务暂时不可用"
+      audit:
+        worm_failed: "审计日志记录失败"
+      timebase:
+        untrusted: "时间同步服务异常"
+
+  en-US:
+    os:
+      auth:
+        unauthorized: "Authentication failed"
+        forbidden: "Insufficient permissions"
+      policy:
+        disabled: "Feature disabled by policy"
+      idempotency:
+        replay: "Duplicate request detected"
+      billing:
+        hold_failed: "Payment pre-authorization failed"
+        settle_failed: "Settlement processing failed"
+      wallet:
+        insufficient: "Insufficient wallet balance"
+      rate_limit: "Too many requests"
+      internal: "Service temporarily unavailable"
+      audit:
+        worm_failed: "Audit log write failed"
+      timebase:
+        untrusted: "Time sync unavailable"
