@@ -31,4 +31,4 @@ jobs:
   quality-gate:
     needs: detect_changes
     if: needs.detect_changes.outputs.contracts == 'true' || needs.detect_changes.outputs.rules == 'true'
-    uses: goqik-atlas/.github/.github/workflows/reusable-quality-gate.yml@main
+    uses: goqik-atlas/.github/.github/workflows/reusable-quality-gate.yml@4a5596b0f0a72d5c5852fe87497dbe9cb1ef43b8
