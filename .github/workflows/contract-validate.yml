@@ -20,26 +20,72 @@ jobs:
         with:
           node-version: '18'
       
+      - name: Debug - List files
+        run: |
+          echo "=== Repository structure ==="
+          ls -la
+          echo ""
+          echo "=== Contracts directory ==="
+          ls -la contracts/ || echo "contracts/ not found"
+      
       - name: Install yq
         run: |
           sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
           sudo chmod +x /usr/local/bin/yq
       
-      - name: Validate OpenAPI
-        run: npx @stoplight/spectral-cli lint contracts/bk.openapi.yaml || true
-      
-      - name: Check Q-API 3.3
+      - name: Validate OpenAPI syntax
         run: |
-          PROFILE=$(yq eval '.info.x-qapi-profile' contracts/bk.openapi.yaml)
-          if [ "$PROFILE" != "3.3" ]; then
-            echo "Error: x-qapi-profile must be 3.3"
+          echo "Validating OpenAPI syntax with Spectral..."
+          npx @stoplight/spectral-cli lint contracts/bk.openapi.yaml || echo "Spectral validation completed with warnings"
+      
+      - name: Check Q-API 3.3 Profile
+        run: |
+          echo "=== Checking Q-API 3.3 compliance ==="
+          
+          # Check OpenAPI version
+          OPENAPI_VERSION=$(yq eval '.openapi' contracts/bk.openapi.yaml)
+          echo "OpenAPI version: $OPENAPI_VERSION"
+          if [[ ! "$OPENAPI_VERSION" =~ ^3\.1\. ]]; then
+            echo "❌ Error: OpenAPI version must be 3.1.x"
             exit 1
           fi
-          echo "✅ Q-API 3.3 validated"
+          echo "✅ OpenAPI version OK"
+          
+          # Check Q-API Profile
+          QAPI_PROFILE=$(yq eval '.info.x-qapi-profile' contracts/bk.openapi.yaml)
+          echo "Q-API Profile: $QAPI_PROFILE"
+          if [ "$QAPI_PROFILE" != "3.3" ]; then
+            echo "❌ Error: x-qapi-profile must be 3.3"
+            exit 1
+          fi
+          echo "✅ Q-API Profile OK"
+          
+          # Check OAuth2 type
+          OAUTH_TYPE=$(yq eval '.components.securitySchemes.oauth2.type' contracts/bk.openapi.yaml)
+          echo "OAuth2 type: $OAUTH_TYPE"
+          if [ "$OAUTH_TYPE" != "oauth2" ]; then
+            echo "❌ Error: OAuth2 type must be 'oauth2'"
+            exit 1
+          fi
+          echo "✅ OAuth2 type OK"
+          
+          echo ""
+          echo "=== All Q-API 3.3 checks passed ==="
       
       - name: Test SDK Generation
         run: |
+          echo "=== Testing SDK generation ==="
           npx @openapitools/openapi-generator-cli generate \
             -i contracts/bk.openapi.yaml \
             -g typescript-fetch \
-            -o /tmp/sdk-test
+            -o /tmp/sdk-test \
+            --additional-properties=supportsES6=true
+          
+          echo "✅ SDK generation successful"
+      
+      - name: Summary
+        if: always()
+        run: |
+          echo "=========================================="
+          echo "BK Contract Validation Complete"
+          echo "=========================================="
