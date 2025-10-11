@@ -115,7 +115,7 @@ jobs:
           done
 
           echo "✅ All Q-API 3.3 compliance checks passed."
-# 强制退出码为 0，以防止 GitHub Actions 误判
+          # 修复：确保 exit 0 与 run 块的左侧对齐
           exit 0
       - name: Done
         shell: bash
