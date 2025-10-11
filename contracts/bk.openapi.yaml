@@ -23,6 +23,16 @@ info:
 servers:
   - url: https://api.qos.goqik.com
 
+# 修复：新增顶层 tags 数组，以满足 Spectral 对 operation tags 的严格要求。
+tags:
+  - name: capabilities
+  - name: idempotency
+  - name: audit
+  - name: budget
+  - name: meter
+  - name: policy
+  - name: timebase
+
 components:
   securitySchemes:
     oauth2:
@@ -69,7 +79,6 @@ components:
       schema:
         type: string
         pattern: "^[A-Za-z0-9_-]{8,64}$"
-      # 修复：使用符合正则的示例
       example: "TRC_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
     
     H_RequestId:
@@ -80,7 +89,6 @@ components:
       schema:
         type: string
         pattern: "^[A-Za-z0-9_-]{8,64}$"
-      # 修复：使用符合正则的示例
       example: "REQ_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
     
     H_IdempotencyKey:
@@ -161,7 +169,6 @@ components:
           type: string
           pattern: "^[A-Za-z0-9_-]{8,64}$"
           description: Distributed trace identifier
-          # 修复：使用符合正则的示例
           example: "TRC_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
 
     QapiEnvelope:
@@ -398,14 +405,12 @@ components:
           $ref: '#/components/headers/X-QAPI-Version'
         X-Tenant-Id:
           $ref: '#/components/headers/X-Tenant-Id'
-        # 修复 $ref 错误: H_Trace-Id -> H_TraceId
         X-Trace-Id:
           $ref: '#/components/parameters/H_TraceId'
         X-Request-Id:
           $ref: '#/components/parameters/H_RequestId'
       content:
         application/json:
-          # 修复：为解决 'unused-component' 警告，明确 data 属性的类型 (OneOf 方式)
           schema:
             allOf:
               - $ref: '#/components/schemas/QapiEnvelope'
@@ -419,7 +424,8 @@ components:
                   - $ref: '#/components/schemas/MeterSubmitResponse'
                   - $ref: '#/components/schemas/PolicyBundleResponse'
                   - $ref: '#/components/schemas/TimebaseResponse'
-                  - type: object # 允许其他未在 data 中定义的成功响应
+                  - type: object 
+                  - type: array
 
 
     ErrorEnvelope:
@@ -429,7 +435,6 @@ components:
           $ref: '#/components/headers/X-QAPI-Version'
         X-Tenant-Id:
           $ref: '#/components/headers/X-Tenant-Id'
-        # 修复 $ref 错误: H_Trace-Id -> H_TraceId
         X-Trace-Id:
           $ref: '#/components/parameters/H_TraceId'
         X-Request-Id:
@@ -604,7 +609,6 @@ paths:
   /os/idempotency/check:
     post:
       summary: 幂等检查
-      # 修复：添加 description (解决警告)
       tags: ["idempotency"]
       description: Performs an idempotency check for a given client key. This is a control-plane write operation.
       operationId: checkIdempotency
@@ -654,7 +658,6 @@ paths:
   /os/audit/events:
     post:
       summary: 写入审计事件（WORM）
-      # 修复：添加 tags 和 description (解决警告)
       tags: ["audit"]
       description: Submits a new immutable audit event to the WORM storage.
       operationId: submitAuditEvent
@@ -701,7 +704,6 @@ paths:
   /os/budget/hold:
     post:
       summary: 预算冻结（Wallet Hold）
-      # 修复：添加 tags 和 description (解决警告)
       tags: ["budget"]
       description: Places a budget hold on a wallet balance.
       operationId: holdBudget
@@ -751,7 +753,6 @@ paths:
   /os/meter/submit:
     post:
       summary: 用量上报（Usage → Billing）
-      # 修复：添加 tags 和 description (解决警告)
       tags: ["meter"]
       description: Submits usage metering data for billing settlement.
       operationId: submitMeter
@@ -799,7 +800,6 @@ paths:
   /os/policy/bundle:
     get:
       summary: 获取策略包
-      # 修复：添加 tags 和 description (解决警告)
       tags: ["policy"]
       description: Retrieves the policy bundle for the current context.
       operationId: getPolicyBundle
@@ -844,7 +844,6 @@ paths:
   /os/timebase/now:
     get:
       summary: 获取可信时间（签名/密钥滚动）
-      # 修复：添加 tags 和 description (解决警告)
       tags: ["timebase"]
       description: Retrieves the trusted time source timestamp and keyset status.
       operationId: getTimebase
