@@ -116,9 +116,7 @@ jobs:
           done
 
           echo "✅ All Q-API 3.3 compliance checks passed."
-          # 修复：确保 exit 0 与 run 块的左侧对齐
           exit 0
-
       - name: Done
         shell: bash
         run: echo "Quality gate checks completed ✅"
