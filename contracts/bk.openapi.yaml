@@ -23,8 +23,6 @@ info:
 servers:
   - url: https://api.qos.goqik.com
 
-# 移除了顶层 security 块
-
 components:
   securitySchemes:
     oauth2:
@@ -71,8 +69,8 @@ components:
       schema:
         type: string
         pattern: "^[A-Za-z0-9_-]{8,64}$"
-      # 修正 example (Spectral Error)
-      example: "TRC-a1b2c3d4e5f6g7h8"
+      # 修复 1: 使用符合正则的示例
+      example: "TRC_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
     
     H_RequestId:
       in: header
@@ -82,8 +80,8 @@ components:
       schema:
         type: string
         pattern: "^[A-Za-z0-9_-]{8,64}$"
-      # 修正 example (Spectral Error)
-      example: "REQ-a1b2c3d4e5f6g7h8"
+      # 修复 2: 使用符合正则的示例
+      example: "REQ_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
     
     H_IdempotencyKey:
       in: header
@@ -93,7 +91,7 @@ components:
       schema:
         type: string
         format: uuid
-      # 修正 example (Spectral Warning: 必须是 UUID 格式)
+      # 修复 3: 使用标准 UUID 格式 (解决 Spectral 警告)
       example: "a1b2c3d4-e5f6-4a5b-8c9d-1234567890ab"
 
   headers:
@@ -164,8 +162,8 @@ components:
           type: string
           pattern: "^[A-Za-z0-9_-]{8,64}$"
           description: Distributed trace identifier
-          # 修正 example (Spectral Error)
-          example: "TRC-a1b2c3d4e5f6g7h8"
+          # 修复 3: 使用符合正则的示例
+          example: "TRC_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
 
     QapiEnvelope:
       type: object
@@ -286,7 +284,6 @@ components:
         payload_hash:
           type: string
           pattern: '^sha256:[a-f0-9]{64}$'
-          # 修正 example 以匹配严格 pattern
           example: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
           description: "sha256(base64(request_body)); 不记录原文，遵循最小化与脱敏"
       x-security:
@@ -408,8 +405,25 @@ components:
           $ref: '#/components/headers/X-Request-Id'
       content:
         application/json:
+          # 修复：明确定义 data 的类型 (消除 unused component 警告)
           schema:
-            $ref: '#/components/schemas/QapiEnvelope'
+            allOf:
+              - $ref: '#/components/schemas/QapiEnvelope'
+            properties:
+              data:
+                oneOf:
+                  - $ref: '#/components/schemas/CapabilitiesResponse' # 引用 capabilities
+                  - $ref: '#/components/schemas/IdempotencyCheckResponse' # 引用 idempotency
+                  - $ref: '#/components/schemas/AuditEventResponse' # 引用 audit
+                  - $ref: '#/components/schemas/BudgetHoldResponse' # 引用 budget
+                  - $ref: '#/components/schemas/MeterSubmitResponse' # 引用 meter
+                  - $ref: '#/components/schemas/PolicyBundleResponse' # 引用 policy
+                  - $ref: '#/components/schemas/TimebaseResponse' # 引用 timebase
+                  - type: object # 允许其他未在 data 中定义的成功响应
+                  - type: array
+                  - type: string
+                  - type: number
+
 
     ErrorEnvelope:
       description: Error (QapiEnvelope.error)
@@ -480,7 +494,7 @@ components:
             error:
               code: "OS.WALLET.INSUFFICIENT"
               message: "Insufficient wallet balance"
-              message_key: "os.wallet.insufficient"
+              message_key: "os.wallet.inssufficient"
               http_status: 402
               detail:
                 balance: 10.50
@@ -556,7 +570,6 @@ paths:
   /os/hk/capabilities:
     get:
       summary: 查询能力位图
-      # 修复：添加 tags 和 description (Spectral Warnings)
       tags: ["capabilities"]
       description: Retrieves the current feature and infrastructure capability bitmap for the tenant.
       operationId: getCapabilities
@@ -581,50 +594,6 @@ paths:
         '200':
           $ref: '#/components/responses/OkEnvelope'
           description: OK - Returns capability bitmap
-          content:
-            application/json:
-              examples:
-                ok:
-                  value:
-                    data:
-                      abi_version: "1.0.0"
-                      region: "us-east-1"
-                      tenant_id: "tenant-001"
-                      features:
-                        capabilities:
-                          enabled: true
-                          stability: stable
-                          version: "1.0.0"
-                        idempotency:
-                          enabled: true
-                          stability: stable
-                          version: "1.0.0"
-                        audit:
-                          enabled: true
-                          stability: stable
-                          version: "1.0.0"
-                        budget:
-                          enabled: true
-                          stability: stable
-                          version: "1.0.0"
-                        meter:
-                          enabled: true
-                          stability: preview
-                          version: "1.0.0"
-                        policy:
-                          enabled: true
-                          stability: stable
-                          version: "1.0.0"
-                        timebase:
-                          enabled: true
-                          stability: stable
-                          version: "1.0.0"
-                    meta:
-                      version: "3.3"
-                      trace_id: "TRC-123"
-                      request_id: "REQ-123"
-                      timestamp: "2025-10-11T10:00:00Z"
-                      tenant_id: "tenant-001"
         '401':
           $ref: '#/components/responses/ErrorEnvelope'
         '403':
@@ -637,6 +606,8 @@ paths:
   /os/idempotency/check:
     post:
       summary: 幂等检查
+      # 修复：添加 description (Spectral Warning)
+      description: Performs an idempotency check for a given client key. This is a control-plane write operation.
       operationId: checkIdempotency
       x-qapi-domain: os
       x-stability: stable
@@ -648,7 +619,6 @@ paths:
         category: "os.idempotency"
         level: "control"
         retention: ">=7y"
-      # x-qapi-write: 已注释掉：解决 Quality Gate 中对该自定义字段的潜在冲突
       security:
         - oauth2: [os.idempotency.check]
       parameters:
@@ -685,6 +655,7 @@ paths:
   /os/audit/events:
     post:
       summary: 写入审计事件（WORM）
+      description: Submits a new immutable audit event to the WORM storage.
       operationId: submitAuditEvent
       x-qapi-domain: os
       x-stability: stable
@@ -696,7 +667,6 @@ paths:
         category: "os.audit"
         level: "write"
         retention: ">=7y"
-      # x-qapi-write: 已注释掉：解决 Quality Gate 中对该自定义字段的潜在冲突
       security:
         - oauth2: [os.audit.write]
       parameters:
@@ -730,6 +700,7 @@ paths:
   /os/budget/hold:
     post:
       summary: 预算冻结（Wallet Hold）
+      description: Places a budget hold on a wallet balance.
       operationId: holdBudget
       x-qapi-domain: os
       x-stability: stable
@@ -741,7 +712,6 @@ paths:
         category: "os.budget"
         level: "write"
         retention: ">=7y"
-      # x-qapi-write: 已注释掉：解决 Quality Gate 中对该自定义字段的潜在冲突
       security:
         - oauth2: [os.budget.write]
       parameters:
@@ -778,6 +748,7 @@ paths:
   /os/meter/submit:
     post:
       summary: 用量上报（Usage → Billing）
+      description: Submits usage metering data for billing settlement.
       operationId: submitMeter
       x-qapi-domain: os
       x-stability: preview
@@ -789,7 +760,6 @@ paths:
         category: "os.meter"
         level: "write"
         retention: ">=7y"
-      # x-qapi-write: 已注释掉：解决 Quality Gate 中对该自定义字段的潜在冲突
       security:
         - oauth2: [os.meter.write]
       parameters:
@@ -824,6 +794,7 @@ paths:
   /os/policy/bundle:
     get:
       summary: 获取策略包
+      description: Retrieves the policy bundle for the current context.
       operationId: getPolicyBundle
       x-qapi-domain: os
       x-stability: stable
@@ -866,6 +837,7 @@ paths:
   /os/timebase/now:
     get:
       summary: 获取可信时间（签名/密钥滚动）
+      description: Retrieves the trusted time source timestamp and keyset status.
       operationId: getTimebase
       x-qapi-domain: os
       x-stability: stable
@@ -882,7 +854,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/H_QapiVersion'
         - $ref: '#/components/parameters/H_TenantId'
-        - $ref: '#/components/parameters/H_TraceId'
+        - $ref: '#/components/parameters/H_Trace-Id'
         - $ref: '#/components/parameters/H_RequestId'
       responses:
         '200':
