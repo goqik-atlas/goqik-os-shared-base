@@ -1,0 +1,13 @@
+name: Build & Unit Test (Go)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  build:
+    uses: goqik-atlas/ci-workflows/.github/workflows/reusable-build.yml@main
+    with:
+      go-version: '1.22.x'   # 可改为 1.21.x / 固定版本
+      run-tests: true
