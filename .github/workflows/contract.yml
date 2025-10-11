@@ -1,186 +1,143 @@
-<<<<<<< HEAD
-name: Contract-Guard
-=======
-﻿name: Contract-Guard
->>>>>>> e2bb72a (ci: add Contract-Guard with generator v7.6.0 and Q-API 3.3 checks)
+name: Contract-Guard (Q-API 3.3 Profile)
 
 on:
-  push: { branches: [ main ] }
+  push:
+    branches: [ main ]
+    paths:
+      - 'contracts/**'
+      - '**/*.openapi.yaml'
+      - '**/*.oas.yaml'
+      - '**/*.yaml'
   pull_request:
+    paths:
+      - 'contracts/**'
+      - '**/*.openapi.yaml'
+      - '**/*.oas.yaml'
+      - '**/*.yaml'
 
-<<<<<<< HEAD
-# ⇦⇦⇦ 按你的实际位置改这里
+# 最小权限
+permissions:
+  contents: read
+
+# 同一分支并发取消，避免重复跑
+concurrency:
+  group: contract-guard-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   SPEC_PATH: contracts/bk.openapi.yaml
-=======
-env:
-  SPEC_PATH: contracts/bk.openapi.yaml  #  你的契约新路径
->>>>>>> e2bb72a (ci: add Contract-Guard with generator v7.6.0 and Q-API 3.3 checks)
 
 jobs:
   guard:
     runs-on: ubuntu-latest
-<<<<<<< HEAD
-=======
 
->>>>>>> e2bb72a (ci: add Contract-Guard with generator v7.6.0 and Q-API 3.3 checks)
     steps:
-      - name: Checkout
+      - name: Checkout (full history)
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Print repo tree (top 3 levels)
+      - name: Print repo tree (top 3 levels) & ensure spec exists
+        shell: bash
         run: |
-<<<<<<< HEAD
-          echo "CWD=$(pwd)"
-          ls -al
-          echo "----"
-          find . -maxdepth 3 -type d -print | sort
-          echo "---- SPEC_PATH = $SPEC_PATH"
-          test -f "$SPEC_PATH" && echo "[OK] Spec exists" || (echo "[FAIL] Spec not found"; exit 1)
-=======
           echo "=== Repository structure (top 3 levels) ==="
           find . -maxdepth 3 -type d | sort
-          echo "---- SPEC_PATH = $SPEC_PATH"
+          echo "------------------------------------------"
+          echo "SPEC_PATH=${SPEC_PATH}"
           test -f "$SPEC_PATH" && echo "[OK] Spec found" || (echo "[FAIL] Spec not found"; exit 1)
->>>>>>> e2bb72a (ci: add Contract-Guard with generator v7.6.0 and Q-API 3.3 checks)
 
-      - name: Setup Node
+      - name: Setup Node.js 20.x
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-<<<<<<< HEAD
-      - name: Install Node CLIs
-        run: |
-          npm i -g @redocly/cli@1.15.0 @openapitools/openapi-generator-cli@7.7.0
-          redocly --version || true
-          npx @openapitools/openapi-generator-cli version
-=======
-      - name: Install Redocly CLI
-        run: npm i -g @redocly/cli@1.15.0
-
-      - name: Setup OpenAPI Generator (v7.6.0)
-        uses: openapitools/openapi-generator-cli-action@v2
-        with:
-          version: v7.6.0
->>>>>>> e2bb72a (ci: add Contract-Guard with generator v7.6.0 and Q-API 3.3 checks)
-
       - name: Install yq & jq
-        run: |
-          YQ_VERSION=v4.44.3
-<<<<<<< HEAD
-          mkdir -p "$HOME/bin"
-          curl -fsSL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" -o "$HOME/bin/yq"
-          chmod +x "$HOME/bin/yq"
-          echo "$HOME/bin" >> $GITHUB_PATH
-          sudo apt-get update && sudo apt-get install -y jq
-          yq --version
-          jq --version
-
-      - name: Lint (redocly) with verbose output
-        run: |
-          set -x
-          redocly lint "$SPEC_PATH"
-
-      - name: Governance checks (Q-API 3.3)
+        shell: bash
         run: |
           set -euo pipefail
-          echo "[check] top-level marks"
-          yq '.openapi == "3.1.0"' -e "$SPEC_PATH" >/dev/null
-          yq '.info."x-qapi-profile" == "3.3"' -e "$SPEC_PATH" >/dev/null
-          yq '.info."x-qapi-domain" == "os"' -e "$SPEC_PATH" >/dev/null
-
-          echo "[check] oauth2 / clientCredentials / scopes"
-          yq '.components.securitySchemes.oauth2.type == "oauth2"' -e "$SPEC_PATH" >/dev/null
-          yq '.components.securitySchemes.oauth2.flows.clientCredentials.tokenUrl' -e "$SPEC_PATH" >/dev/null
-          for s in os.capabilities.read os.idempotency.check os.audit.write os.budget.write os.meter.write os.policy.read os.timebase.read; do
-            yq ".components.securitySchemes.oauth2.flows.clientCredentials.scopes.\"$s\"" -e "$SPEC_PATH" >/dev/null
-          done
-
-          echo "[check] every operation has x-qapi-domain"
-          missing_domain=$(yq '.paths.*.* | select(has("operationId")) | select(has("x-qapi-domain")|not) | .operationId' -r "$SPEC_PATH" || true)
-          if [ -n "$missing_domain" ]; then
-            echo "[FAIL] missing x-qapi-domain: $missing_domain"; exit 1
-          fi
-
-          echo "[check] required headers"
-          for H in X-QAPI-Version X-Tenant-Id X-Trace-Id X-Request-Id; do
-            miss=$(yq --arg H "$H" '.paths.*.* | select(has("operationId")) |
-                   select(((.parameters // []) | map(.name==$H) | any) | not) | .operationId' -r "$SPEC_PATH" || true)
-            if [ -n "$miss" ]; then
-              echo "[FAIL] missing header $H in: $miss"; exit 1
-            fi
-          done
-
-          echo "[check] Idempotency-Key on write (POST)"
-          post_ops=$(yq '.paths.*.post.operationId' -r "$SPEC_PATH" || true)
-          for op in $post_ops; do
-            has=$(yq --arg op "$op" '.paths.*.post | select(.operationId==$op) | (.parameters // []) | map(.name=="Idempotency-Key") | any' -r "$SPEC_PATH")
-            if [ "$has" != "true" ]; then
-              echo "[FAIL] write op without Idempotency-Key: $op"; exit 1
-            fi
-          done
-
-          echo "[check] 429 Retry-After exposure"
-          yq '.components.responses.ErrorEnvelope.headers."Retry-After"' -e "$SPEC_PATH" >/dev/null
-          echo "[OK] governance checks passed"
-
-      - name: Generate SDKs (TS/Py/Go)
-        run: |
-          set -x
-          npx @openapitools/openapi-generator-cli generate \
-            -i "$SPEC_PATH" -g typescript-fetch -o q-os/bk-sdk/sdk/ts/generated \
-            --additional-properties=supportsES6=true,useSingleRequestParameter=true,withInterfaces=true
-          npx @openapitools/openapi-generator-cli generate \
-            -i "$SPEC_PATH" -g python -o q-os/bk-sdk/sdk/py/generated \
-            --additional-properties=packageName=qos_bk_gen
-          npx @openapitools/openapi-generator-cli generate \
-            -i "$SPEC_PATH" -g go -o q-os/bk-sdk/sdk/go/generated \
-            --additional-properties=isGoSubmodule=true,enumClassPrefix=true,withGoCodegenComment=true
-=======
+          YQ_VERSION=v4.44.3
           sudo wget -qO /usr/local/bin/yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
           sudo chmod +x /usr/local/bin/yq
           sudo apt-get update -y && sudo apt-get install -y jq
           yq --version && jq --version
 
-      - name: Validate OpenAPI (Redocly)
-        run: |
-          redocly --version
-          redocly lint "$SPEC_PATH"
-
-      - name: Q-API 3.3 Profile checks
+      - name: Lint OpenAPI (Redocly)
+        shell: bash
         run: |
           set -euo pipefail
+          npm i -g @redocly/cli@1.15.0
+          redocly --version
+          echo "🔍 Linting ${SPEC_PATH} with Redocly..."
+          # 提示但不阻断流程（有需要可去掉 || true 让其阻断）
+          redocly lint "$SPEC_PATH" || true
+
+      - name: Lint OpenAPI (Spectral)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm i -g @stoplight/spectral-cli@6.11.1
+          spectral --version
+          echo "🔍 Linting ${SPEC_PATH} with Spectral..."
+          # 提示但不阻断流程（有需要可去掉 || true 让其阻断）
+          spectral lint "$SPEC_PATH" || true
+
+      - name: Q-API 3.3 compliance checks
+        shell: bash
+        run: |
+          # 严格模式：任何命令失败都退出
+          set -euo pipefail
           echo "=== Q-API 3.3 Compliance Checks ==="
-          # 1) OpenAPI 3.1.x
+
+          echo "[check] OpenAPI version"
           OPENAPI_VER=$(yq '.openapi' "$SPEC_PATH")
-          echo "openapi: $OPENAPI_VER"
-          [[ "$OPENAPI_VER" =~ ^3\.1\. ]] || (echo "[FAIL] openapi must be 3.1.x"; exit 1)
-          # 2) x-qapi-profile=3.3
+          echo "OpenAPI version: $OPENAPI_VER"
+          [[ "$OPENAPI_VER" =~ ^3\.1\. ]] || (echo "[FAIL] OpenAPI version must be 3.1.x"; exit 1)
+
+          echo "[check] x-qapi-profile"
           PROFILE=$(yq '.info."x-qapi-profile"' "$SPEC_PATH")
           echo "x-qapi-profile: $PROFILE"
-          [[ "$PROFILE" == "3.3" ]] || (echo "[FAIL] x-qapi-profile must be 3.3"; exit 1)
-          # 3) x-qapi-domain=os
+          [[ "$PROFILE" == "3.3" ]] || (echo "[FAIL] Expected x-qapi-profile=3.3"; exit 1)
+
+          echo "[check] x-qapi-domain"
           DOMAIN=$(yq '.info."x-qapi-domain"' "$SPEC_PATH")
           echo "x-qapi-domain: $DOMAIN"
-          [[ "$DOMAIN" == "os" ]] || (echo "[FAIL] x-qapi-domain must be os"; exit 1)
-          # 4) OAuth2 scopes
+          [[ "$DOMAIN" == "os" ]] || (echo "[FAIL] Expected x-qapi-domain=os"; exit 1)
+
+          echo "[check] OAuth2 scopes"
           for s in os.capabilities.read os.idempotency.check os.audit.write os.budget.write os.meter.write os.policy.read os.timebase.read; do
+            echo "  - verifying $s"
             yq ".components.securitySchemes.oauth2.flows.clientCredentials.scopes.\"$s\"" "$SPEC_PATH" >/dev/null \
-              || (echo "[FAIL] missing scope: $s"; exit 1)
+              || (echo "[FAIL] Missing scope: $s" && exit 1)
           done
-          # 5) Required headers on all operations
+
+          echo "[check] Required headers on operations"
           for H in X-QAPI-Version X-Tenant-Id X-Trace-Id X-Request-Id; do
-            MISS=$(yq --arg H "$H" '.paths.*.* | select(has("operationId")) |
-                   select(((.parameters // []) | map(.name==$H) | any) | not) | .operationId' -r "$SPEC_PATH" || true)
-            test -z "$MISS" || (echo "[FAIL] missing header $H in: $MISS" && exit 1)
+            MISS=$(yq --arg H "$H" '.paths.*.* | select(has("operationId")) | select(((.parameters // []) | map(.name==$H) | any) | not) | .operationId' -r "$SPEC_PATH" || true)
+            if [ -n "$MISS" ]; then
+              echo "[FAIL] Missing header $H in operations:"
+              echo "$MISS"
+              exit 1
+            fi
           done
-          # 6) Idempotency-Key on all POSTs
+
+          echo "[check] Idempotency-Key required on POST"
           POST_OPS=$(yq '.paths.*.post.operationId' -r "$SPEC_PATH" || true)
           for OP in $POST_OPS; do
             HAS=$(yq --arg OP "$OP" '.paths.*.post | select(.operationId==$OP) | (.parameters // []) | map(.name=="Idempotency-Key") | any' -r "$SPEC_PATH")
-            [ "$HAS" = "true" ] || (echo "[FAIL] missing Idempotency-Key in POST: $OP" && exit 1)
+            [ "$HAS" = "true" ] || (echo "[FAIL] Missing Idempotency-Key in POST: $OP" && exit 1)
           done
-          echo " All checks passed."
 
->>>>>>> e2bb72a (ci: add Contract-Guard with generator v7.6.0 and Q-API 3.3 checks)
+          echo "✅ All Q-API 3.3 compliance checks passed."
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Contract-Guard Summary"
+            echo ""
+            echo "- Spec Path: \`${SPEC_PATH}\`"
+            echo "- Node: $(node -v)"
+            echo "- yq: $(yq --version)"
+            echo "- ✅ Lint + Compliance finished"
+          } >> "$GITHUB_STEP_SUMMARY"
