@@ -6,7 +6,7 @@ on:
 
 # ⇦⇦⇦ 按你的实际位置改这里
 env:
-  SPEC_PATH: q-os/bk-sdk/contracts/bk.openapi.yaml
+  SPEC_PATH: contracts/bk.openapi.yaml
 
 jobs:
   guard:
