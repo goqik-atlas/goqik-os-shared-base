@@ -65,6 +65,7 @@ jobs:
           # ⬇️ 优化点 2: 固定 Spectral 版本
           npm i -g @stoplight/spectral-cli@6.11.1
           spectral --version
+          echo "🔍 Linting ${SPEC_PATH} with Spectral..."
           spectral lint "$SPEC_PATH" \
             || true  # 保持 || true（非强失败）
 
@@ -117,6 +118,7 @@ jobs:
           echo "✅ All Q-API 3.3 compliance checks passed."
           # 修复：确保 exit 0 与 run 块的左侧对齐
           exit 0
+
       - name: Done
         shell: bash
         run: echo "Quality gate checks completed ✅"
