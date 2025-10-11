@@ -10,7 +10,7 @@ import (
 )
 
 func main() {
-	fmt.Println("=== Q-OS Layer 1 功能测试 ===\n")
+	fmt.Println("=== Q-OS Layer 1 功能测试 ===")
 
 	// 测试 1: 错误工厂函数
 	fmt.Println("1. 测试错误工厂函数")
