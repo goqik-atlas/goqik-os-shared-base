@@ -1,4 +1,3 @@
-﻿// examples/test_layer1.go
 package main
 
 import (
@@ -38,21 +37,21 @@ func main() {
 	}
 	userData := UserData{ID: "user-123", Name: "Alice"}
 	successEnvelope := qapi.OK(userData)
-	
+
 	successJSON, _ := json.MarshalIndent(successEnvelope, "", "  ")
 	fmt.Printf("   成功响应:\n%s\n\n", string(successJSON))
 
 	// 测试 4: 错误响应信封
 	fmt.Println("4. 测试错误响应信封")
 	errorEnvelope := qapi.Fail(err)
-	
+
 	errorJSON, _ := json.MarshalIndent(errorEnvelope, "", "  ")
 	fmt.Printf("   错误响应:\n%s\n\n", string(errorJSON))
 
 	// 测试 5: 带 request_id 的响应
 	fmt.Println("5. 测试带 request_id 的响应")
 	envelopeWithReqID := qapi.OKWithRequestID(userData, "req-456")
-	
+
 	reqIDJSON, _ := json.MarshalIndent(envelopeWithReqID, "", "  ")
 	fmt.Printf("   带 request_id 的响应:\n%s\n\n", string(reqIDJSON))
 
@@ -76,9 +75,9 @@ func main() {
 	}
 
 	for _, factory := range errorFactories {
-		fmt.Printf("   %s -> Code: %s, HTTP: %d\n", 
+		fmt.Printf("   %s -> Code: %s, HTTP: %d\n",
 			factory.name, factory.err.Code, factory.err.HTTPStatus)
 	}
 
-	fmt.Println("\n=== 所有测试完成 ===")
+	fmt.Println("=== 所有测试完成 ===")
 }
