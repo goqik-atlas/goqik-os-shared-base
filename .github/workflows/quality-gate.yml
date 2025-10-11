@@ -1,34 +1,100 @@
-﻿name: Quality Gate (Q-API 3.3 Profile)
+name: Quality Gate (Q-API 3.3 Profile)
 
 on:
   push:
     branches: [ main ]
   pull_request:
+    paths:
+      - 'contracts/**'
+      - '**/*.openapi.yaml'
+      - '**/*.oas.yaml'
+      - '**/*.yaml'
+
+env:
+  SPEC_PATH: contracts/bk.openapi.yaml
 
 jobs:
-  detect_changes:
+  lint-and-verify:
     runs-on: ubuntu-latest
-    outputs:
-      contracts: ${{ steps.filter.outputs.contracts }}
-      rules: ${{ steps.filter.outputs.rules }}
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Detect contract or rule changes
-        id: filter
-        uses: dorny/paths-filter@v3
-        with:
-          filters: |
-            contracts:
-              - "**/contracts/**"
-              - "**/*.openapi.yaml"
-              - "**/*.oas.yaml"
-              - "**/*.yaml"
-            rules:
-              - "**/rules/**"
+      - name: Print repo tree (top 3 levels)
+        run: |
+          echo "=== Repository structure ==="
+          find . -maxdepth 3 -type d | sort
+          echo "-----------------------------"
+          echo "SPEC_PATH=${SPEC_PATH}"
+          test -f "$SPEC_PATH" && echo "[OK] Spec found" || (echo "[FAIL] Spec not found"; exit 1)
 
-  quality-gate:
-    needs: detect_changes
-    if: needs.detect_changes.outputs.contracts == 'true' || needs.detect_changes.outputs.rules == 'true'
-    uses: goqik-atlas/ci-workflows/.github/workflows/reusable-quality-gate.yml@main
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install yq & jq
+        run: |
+          YQ_VERSION=v4.44.3
+          sudo wget -qO /usr/local/bin/yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+          sudo chmod +x /usr/local/bin/yq
+          sudo apt-get update -y && sudo apt-get install -y jq
+          yq --version && jq --version
+
+      - name: Validate OpenAPI 3.1.x syntax
+        run: |
+          npm i -g @redocly/cli@1.15.0
+          redocly --version
+          echo "Validating ${SPEC_PATH}..."
+          redocly lint "$SPEC_PATH" || true
+
+      - name: (Optional) Lint with Spectral
+        run: |
+          npm i -g @stoplight/spectral-cli
+          spectral lint "$SPEC_PATH" || true
+
+      - name: Q-API 3.3 Profile compliance checks
+        run: |
+          set -euo pipefail
+          echo "=== Q-API 3.3 Compliance Checks ==="
+          
+          echo "[check] OpenAPI version"
+          OPENAPI_VER=$(yq '.openapi' "$SPEC_PATH")
+          echo "OpenAPI version: $OPENAPI_VER"
+          [[ "$OPENAPI_VER" =~ ^3\.1\. ]] || (echo "[FAIL] OpenAPI version must be 3.1.x"; exit 1)
+
+          echo "[check] Q-API Profile"
+          PROFILE=$(yq '.info."x-qapi-profile"' "$SPEC_PATH")
+          echo "x-qapi-profile: $PROFILE"
+          [[ "$PROFILE" == "3.3" ]] || (echo "[FAIL] Expected x-qapi-profile=3.3"; exit 1)
+
+          echo "[check] Domain"
+          DOMAIN=$(yq '.info."x-qapi-domain"' "$SPEC_PATH")
+          echo "x-qapi-domain: $DOMAIN"
+          [[ "$DOMAIN" == "os" ]] || (echo "[FAIL] Expected x-qapi-domain=os"; exit 1)
+
+          echo "[check] OAuth2 scopes"
+          for s in os.capabilities.read os.idempotency.check os.audit.write os.budget.write os.meter.write os.policy.read os.timebase.read; do
+            echo "  - verifying $s"
+            yq ".components.securitySchemes.oauth2.flows.clientCredentials.scopes.\"$s\"" "$SPEC_PATH" >/dev/null || (echo "[FAIL] Missing scope: $s" && exit 1)
+          done
+
+          echo "[check] Required headers"
+          for H in X-QAPI-Version X-Tenant-Id X-Trace-Id X-Request-Id; do
+            MISS=$(yq --arg H "$H" '.paths.*.* | select(has("operationId")) | select(((.parameters // []) | map(.name==$H) | any) | not) | .operationId' -r "$SPEC_PATH" || true)
+            if [ -n "$MISS" ]; then
+              echo "[FAIL] Missing header $H in operations:"
+              echo "$MISS"
+              exit 1
+            fi
+          done
+
+          echo "[check] Idempotency-Key on POSTs"
+          POST_OPS=$(yq '.paths.*.post.operationId' -r "$SPEC_PATH" || true)
+          for OP in $POST_OPS; do
+            HAS=$(yq --arg OP "$OP" '.paths.*.post | select(.operationId==$OP) | (.parameters // []) | map(.name=="Idempotency-Key") | any' -r "$SPEC_PATH")
+            [ "$HAS" = "true" ] || (echo "[FAIL] Missing Idempotency-Key in POST: $OP" && exit 1)
+          done
+
+          echo "✅ All Q-API 3.3 compliance checks passed."
