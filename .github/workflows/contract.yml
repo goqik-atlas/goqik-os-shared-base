@@ -1,0 +1,88 @@
+name: Contract-Guard
+
+on:
+  push: { branches: [ main ] }
+  pull_request:
+
+env:
+  SPEC_PATH: q-os/bk-sdk/contracts/bk.openapi.yaml
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # 安装 redocly 和 openapi-generator（用于 lint & 生成 SDK）
+      - name: Install Node CLIs
+        run: |
+          npm i -g @redocly/cli@1.15.0 @openapitools/openapi-generator-cli@7.7.0
+
+      # 安装 yq（不使用 snap）
+      - name: Install yq (binary)
+        run: |
+          YQ_VERSION=v4.44.3
+          mkdir -p "$HOME/bin"
+          curl -L "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" -o "$HOME/bin/yq"
+          chmod +x "$HOME/bin/yq"
+          echo "$HOME/bin" >> $GITHUB_PATH
+
+      # 可选：安装 jq（有些检查会用到）
+      - name: Install jq
+        run: sudo apt-get update && sudo apt-get install -y jq
+
+      # 让脚本可执行（如果你仓库里有 scripts/ 和 tools/）
+      - name: Make scripts executable (if exist)
+        run: |
+          if [ -d q-os/bk-sdk/scripts ]; then chmod +x q-os/bk-sdk/scripts/*.sh || true; fi
+          if [ -d q-os/bk-sdk/tools ]; then chmod +x q-os/bk-sdk/tools/*.sh || true; fi
+
+      # 合规与语法检查（如果你有 scripts/contract_check.sh 就调用；否则用内联兜底）
+      - name: Contract lint & governance checks
+        run: |
+          if [ -f q-os/bk-sdk/scripts/contract_check.sh ]; then
+            bash q-os/bk-sdk/scripts/contract_check.sh "$SPEC_PATH"
+          else
+            echo "[Info] fallback checks..."
+            npx @redocly/cli lint "$SPEC_PATH"
+            yq '.info."x-qapi-profile" == "3.3"' -e "$SPEC_PATH" >/dev/null
+            yq '.info."x-qapi-domain" == "os"' -e "$SPEC_PATH" >/dev/null
+            yq '.components.securitySchemes.oauth2.type == "oauth2"' -e "$SPEC_PATH" >/dev/null
+            yq '.components.securitySchemes.oauth2.flows.clientCredentials.tokenUrl' -e "$SPEC_PATH" >/dev/null
+            for s in os.capabilities.read os.idempotency.check os.audit.write os.budget.write os.meter.write os.policy.read os.timebase.read; do
+              yq ".components.securitySchemes.oauth2.flows.clientCredentials.scopes.\"$s\"" -e "$SPEC_PATH" >/dev/null
+            done
+            # operation 必须有 x-qapi-domain + 四个标准头
+            missing_domain=$(yq '.paths.*.* | select(has("operationId")) | select(has("x-qapi-domain")|not) | .operationId' -r "$SPEC_PATH" || true)
+            test -z "$missing_domain" || (echo "[FAIL] missing x-qapi-domain: $missing_domain" && exit 1)
+            for H in X-QAPI-Version X-Tenant-Id X-Trace-Id X-Request-Id; do
+              miss=$(yq --arg H "$H" '.paths.*.* | select(has("operationId")) |
+                   select(((.parameters // []) | map(.name==$H) | any) | not) | .operationId' -r "$SPEC_PATH" || true)
+              test -z "$miss" || (echo "[FAIL] missing header $H in: $miss" && exit 1)
+            done
+          fi
+
+      # 生成 SDK（如果你有 tools/gen-sdk.sh 就调用；否则给出内联生成）
+      - name: Generate SDKs
+        run: |
+          if [ -f q-os/bk-sdk/tools/gen-sdk.sh ]; then
+            bash q-os/bk-sdk/tools/gen-sdk.sh "$SPEC_PATH"
+          else
+            echo "[Info] fallback generation..."
+            npx @openapitools/openapi-generator-cli generate \
+              -i "$SPEC_PATH" -g typescript-fetch -o q-os/bk-sdk/sdk/ts/generated \
+              --additional-properties=supportsES6=true,useSingleRequestParameter=true,withInterfaces=true
+            npx @openapitools/openapi-generator-cli generate \
+              -i "$SPEC_PATH" -g python -o q-os/bk-sdk/sdk/py/generated \
+              --additional-properties=packageName=qos_bk_gen
+            npx @openapitools/openapi-generator-cli generate \
+              -i "$SPEC_PATH" -g go -o q-os/bk-sdk/sdk/go/generated \
+              --additional-properties=isGoSubmodule=true,enumClassPrefix=true,withGoCodegenComment=true
+          fi
