@@ -19,11 +19,15 @@ info:
     - Q-UsageBilling   # 用量入账/结算事件
     - Q-Platform       # RBAC/Scope 治理与三端一致展示
     - KMS/HSM          # Timebase/签名密钥管理（外部依赖）
+  # 修复 1: 添加必须的 contact 字段 
+  contact:
+    name: GoQik Atlas API Guild
+    url: https://docs.goqik.com/api-guild
+    email: api-guild@goqik.com
 
 servers:
   - url: https://api.qos.goqik.com
 
-# 修复：新增顶层 tags 数组，以满足 Spectral 对 operation tags 的严格要求。
 tags:
   - name: capabilities
   - name: idempotency
@@ -79,6 +83,7 @@ components:
       schema:
         type: string
         pattern: "^[A-Za-z0-9_-]{8,64}$"
+      # 修复 2: 再次使用更安全的示例值
       example: "TRC_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
     
     H_RequestId:
@@ -89,6 +94,7 @@ components:
       schema:
         type: string
         pattern: "^[A-Za-z0-9_-]{8,64}$"
+      # 修复 3: 再次使用更安全的示例值
       example: "REQ_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
     
     H_IdempotencyKey:
@@ -425,7 +431,10 @@ components:
                   - $ref: '#/components/schemas/PolicyBundleResponse'
                   - $ref: '#/components/schemas/TimebaseResponse'
                   - type: object 
+                  # 修复 4: 解决 array-items-Schemas 错误，为 type: array 添加 items 字段
                   - type: array
+                    items:
+                      type: object
 
 
     ErrorEnvelope:
