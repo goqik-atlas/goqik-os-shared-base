@@ -83,7 +83,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "=== Q-API 3.3 Compliance Checks ==="
+          echo "=== Q-API 3.3 Compliance Checks ==-"
 
           echo "[check] OpenAPI version"
           OPENAPI_VER=$(yq '.openapi' "$SPEC_PATH")
@@ -125,7 +125,6 @@ jobs:
           done
 
           echo "✅ All Q-API 3.3 compliance checks passed."
-          # 修复：确保 exit 0 与 run 块的左侧对齐
           exit 0
 
       - name: Summary
