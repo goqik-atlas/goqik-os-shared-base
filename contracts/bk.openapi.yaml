@@ -55,7 +55,6 @@ components:
             os.timebase.read: Read trusted timebase
 
   parameters:
-    # 修复：将 TraceId 和 RequestId 定义保留在此处，作为 Path/Operation 级别的参数引用
     H_QapiVersion:
       in: header
       name: X-QAPI-Version
@@ -83,7 +82,8 @@ components:
       schema:
         type: string
         pattern: "^[A-Za-z0-9_-]{8,64}$"
-      example: "TRC_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
+      # 修复：使用更安全、更明确的示例值 (解决 Spectral 错误)
+      example: "T_ID_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
     
     H_RequestId:
       in: header
@@ -93,7 +93,8 @@ components:
       schema:
         type: string
         pattern: "^[A-Za-z0-9_-]{8,64}$"
-      example: "REQ_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
+      # 修复：使用更安全、更明确的示例值 (解决 Spectral 错误)
+      example: "R_ID_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
     
     H_IdempotencyKey:
       in: header
@@ -106,8 +107,6 @@ components:
       example: "a1b2c3d4-e5f6-4a5b-8c9d-1234567890ab"
 
   headers:
-    # 修复：将 TraceId 和 RequestId 的定义移除，因为它们已在 parameters 中定义。
-    #      headers 块只保留 Response headers 和 Q-API-Version/Tenant-Id 的 Response 引用。
     X-QAPI-Version:
       description: Q-API Profile version (must be "3.3")
       schema:
@@ -120,21 +119,20 @@ components:
         type: string
         example: "tenant-001"
     
-    # 修复：将 TraceId 和 RequestId 再次定义在 headers 中，用于 Response Headers 引用。
-    #      虽然名字相同，但 in 属性不同（这里没有 in 属性），这是合规的。
+    # 保持 Headers 块中的简单示例值 (与 Parameters 块的严格要求分离)
     X-Trace-Id:
       description: End-to-end trace id (uuid/ulid)
       schema:
         type: string
         pattern: "^[A-Za-z0-9_-]{8,64}$"
-      example: "TRC-123" # 示例值无需和 parameter 严格匹配
+      example: "TRC-1234"
 
     X-Request-Id:
       description: Request id for idempotency & logging
       schema:
         type: string
         pattern: "^[A-Za-z0-9_-]{8,64}$"
-      example: "REQ-123" # 示例值无需和 parameter 严格匹配
+      example: "REQ-1234"
 
     Retry-After:
       description: Backoff seconds when rate limited (429)
@@ -180,7 +178,7 @@ components:
           type: string
           pattern: "^[A-Za-z0-9_-]{8,64}$"
           description: Distributed trace identifier
-          example: "TRC_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
+          example: "T_ID_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
 
     QapiEnvelope:
       type: object
