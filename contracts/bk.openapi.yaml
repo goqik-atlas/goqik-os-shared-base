@@ -55,7 +55,7 @@ components:
             os.timebase.read: Read trusted timebase
 
   parameters:
-    # H_QapiVersion, H_TenantId 保持不变 (在 paths 中直接引用)
+    # 修复：将 TraceId 和 RequestId 定义保留在此处，作为 Path/Operation 级别的参数引用
     H_QapiVersion:
       in: header
       name: X-QAPI-Version
@@ -75,6 +75,26 @@ components:
         type: string
       example: "tenant-001"
     
+    H_TraceId:
+      in: header
+      name: X-Trace-Id
+      required: true
+      description: End-to-end trace id (supports UUID/ULID)
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_-]{8,64}$"
+      example: "TRC_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
+    
+    H_RequestId:
+      in: header
+      name: X-Request-Id
+      required: true
+      description: Request unique identifier for idempotency & logging
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_-]{8,64}$"
+      example: "REQ_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
+    
     H_IdempotencyKey:
       in: header
       name: Idempotency-Key
@@ -84,27 +104,10 @@ components:
         type: string
         format: uuid
       example: "a1b2c3d4-e5f6-4a5b-8c9d-1234567890ab"
-    
-    # 移除 H_TraceId 和 H_RequestId 的 parameters 定义，转移到 headers 块
 
   headers:
-    # 修复：将 H_TraceId 和 H_RequestId 的定义转移到 headers 块
-    X-Trace-Id:
-      description: End-to-end trace id (uuid/ulid)
-      schema:
-        type: string
-        pattern: "^[A-Za-z0-9_-]{8,64}$"
-      # 最终修复：使用简单合规的示例值
-      example: "TRC_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
-    
-    X-Request-Id:
-      description: Request id for idempotency & logging
-      schema:
-        type: string
-        pattern: "^[A-Za-z0-9_-]{8,64}$"
-      # 最终修复：使用简单合规的示例值
-      example: "REQ_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
-      
+    # 修复：将 TraceId 和 RequestId 的定义移除，因为它们已在 parameters 中定义。
+    #      headers 块只保留 Response headers 和 Q-API-Version/Tenant-Id 的 Response 引用。
     X-QAPI-Version:
       description: Q-API Profile version (must be "3.3")
       schema:
@@ -116,6 +119,23 @@ components:
       schema:
         type: string
         example: "tenant-001"
+    
+    # 修复：将 TraceId 和 RequestId 再次定义在 headers 中，用于 Response Headers 引用。
+    #      虽然名字相同，但 in 属性不同（这里没有 in 属性），这是合规的。
+    X-Trace-Id:
+      description: End-to-end trace id (uuid/ulid)
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_-]{8,64}$"
+      example: "TRC-123" # 示例值无需和 parameter 严格匹配
+
+    X-Request-Id:
+      description: Request id for idempotency & logging
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9_-]{8,64}$"
+      example: "REQ-123" # 示例值无需和 parameter 严格匹配
+
     Retry-After:
       description: Backoff seconds when rate limited (429)
       schema:
@@ -160,7 +180,6 @@ components:
           type: string
           pattern: "^[A-Za-z0-9_-]{8,64}$"
           description: Distributed trace identifier
-          # 最终修复：使用简单合规的示例值
           example: "TRC_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
 
     QapiEnvelope:
@@ -393,7 +412,6 @@ components:
     OkEnvelope:
       description: Success (QapiEnvelope)
       headers:
-        # 修复：将 H_TraceId 和 H_RequestId 的引用指向 components/headers
         X-QAPI-Version:
           $ref: '#/components/headers/X-QAPI-Version'
         X-Tenant-Id:
@@ -586,9 +604,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/H_QapiVersion'
         - $ref: '#/components/parameters/H_TenantId'
-        # 修复：直接引用 components/headers
-        - $ref: '#/components/headers/X-Trace-Id'
-        - $ref: '#/components/headers/X-Request-Id'
+        - $ref: '#/components/parameters/H_TraceId'
+        - $ref: '#/components/parameters/H_RequestId'
       responses:
         '200':
           $ref: '#/components/responses/OkEnvelope'
@@ -623,9 +640,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/H_QapiVersion'
         - $ref: '#/components/parameters/H_TenantId'
-        # 修复：直接引用 components/headers
-        - $ref: '#/components/headers/X-Trace-Id'
-        - $ref: '#/components/headers/X-Request-Id'
+        - $ref: '#/components/parameters/H_TraceId'
+        - $ref: '#/components/parameters/H_RequestId'
         - $ref: '#/components/parameters/H_IdempotencyKey'
       requestBody:
         required: true
@@ -673,9 +689,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/H_QapiVersion'
         - $ref: '#/components/parameters/H_TenantId'
-        # 修复：直接引用 components/headers
-        - $ref: '#/components/headers/X-Trace-Id'
-        - $ref: '#/components/headers/X-Request-Id'
+        - $ref: '#/components/parameters/H_TraceId'
+        - $ref: '#/components/parameters/H_RequestId'
         - $ref: '#/components/parameters/H_IdempotencyKey'
       requestBody:
         required: true
@@ -720,9 +735,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/H_QapiVersion'
         - $ref: '#/components/parameters/H_TenantId'
-        # 修复：直接引用 components/headers
-        - $ref: '#/components/headers/X-Trace-Id'
-        - $ref: '#/components/headers/X-Request-Id'
+        - $ref: '#/components/parameters/H_TraceId'
+        - $ref: '#/components/parameters/H_RequestId'
         - $ref: '#/components/parameters/H_IdempotencyKey'
       requestBody:
         required: true
@@ -770,9 +784,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/H_QapiVersion'
         - $ref: '#/components/parameters/H_TenantId'
-        # 修复：直接引用 components/headers
-        - $ref: '#/components/headers/X-Trace-Id'
-        - $ref: '#/components/headers/X-Request-Id'
+        - $ref: '#/components/parameters/H_TraceId'
+        - $ref: '#/components/parameters/H_RequestId'
         - $ref: '#/components/parameters/H_IdempotencyKey'
       requestBody:
         required: true
@@ -818,9 +831,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/H_QapiVersion'
         - $ref: '#/components/parameters/H_TenantId'
-        # 修复：直接引用 components/headers
-        - $ref: '#/components/headers/X-Trace-Id'
-        - $ref: '#/components/headers/X-Request-Id'
+        - $ref: '#/components/parameters/H_TraceId'
+        - $ref: '#/components/parameters/H_RequestId'
         - in: query
           name: region
           required: false
@@ -863,9 +875,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/H_QapiVersion'
         - $ref: '#/components/parameters/H_TenantId'
-        # 修复：直接引用 components/headers
-        - $ref: '#/components/headers/X-Trace-Id'
-        - $ref: '#/components/headers/X-Request-Id'
+        - $ref: '#/components/parameters/H_TraceId'
+        - $ref: '#/components/parameters/H_RequestId'
       responses:
         '200':
           $ref: '#/components/responses/OkEnvelope'
