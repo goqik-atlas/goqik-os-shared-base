@@ -68,7 +68,6 @@ jobs:
           npm i -g @redocly/cli@1.15.0
           redocly --version
           echo "🔍 Linting ${SPEC_PATH} with Redocly..."
-          # 提示但不阻断流程（有需要可去掉 || true 让其阻断）
           redocly lint "$SPEC_PATH" || true
 
       - name: Lint OpenAPI (Spectral)
@@ -78,13 +77,11 @@ jobs:
           npm i -g @stoplight/spectral-cli@6.11.1
           spectral --version
           echo "🔍 Linting ${SPEC_PATH} with Spectral..."
-          # 提示但不阻断流程（有需要可去掉 || true 让其阻断）
           spectral lint "$SPEC_PATH" || true
 
       - name: Q-API 3.3 compliance checks
         shell: bash
         run: |
-          # 严格模式：任何命令失败都退出
           set -euo pipefail
           echo "=== Q-API 3.3 Compliance Checks ==="
 
@@ -128,8 +125,9 @@ jobs:
           done
 
           echo "✅ All Q-API 3.3 compliance checks passed."
-# 强制退出码为 0，以防止 GitHub Actions 误判
+          # 修复：确保 exit 0 与 run 块的左侧对齐
           exit 0
+
       - name: Summary
         if: always()
         shell: bash
