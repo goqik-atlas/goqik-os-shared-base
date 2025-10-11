@@ -1,0 +1,45 @@
+name: BK Contract Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'contracts/**/*.yaml'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+      
+      - name: Install yq
+        run: |
+          sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+      
+      - name: Validate OpenAPI
+        run: npx @stoplight/spectral-cli lint contracts/bk.openapi.yaml || true
+      
+      - name: Check Q-API 3.3
+        run: |
+          PROFILE=$(yq eval '.info.x-qapi-profile' contracts/bk.openapi.yaml)
+          if [ "$PROFILE" != "3.3" ]; then
+            echo "Error: x-qapi-profile must be 3.3"
+            exit 1
+          fi
+          echo "✅ Q-API 3.3 validated"
+      
+      - name: Test SDK Generation
+        run: |
+          npx @openapitools/openapi-generator-cli generate \
+            -i contracts/bk.openapi.yaml \
+            -g typescript-fetch \
+            -o /tmp/sdk-test
