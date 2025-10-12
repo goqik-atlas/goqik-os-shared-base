@@ -1,0 +1,950 @@
+openapi: 3.1.0
+info:
+  contact:
+    email: api-guild@goqik.com
+    name: GoQik Atlas API Guild
+    url: https://docs.goqik.com/api-guild
+  description: |
+    BK（Base Kernel）= Q-OS 公共底座：为全平台域（Q-Core、Q-Smart、Q-Wallet、Q-UsageBilling、Q-Platform 等） 提供幂等、审计（WORM）、预算冻结、用量计量、策略包、可信时间等"底座能力"。 该契约为唯一真源（SSOT），用于自动生成 SDK/文档/Mock 与 CI 合规校验。
+    本契约遵循 Q-API 3.3 Profile（治理），以 OpenAPI 3.1 解析（语法）。
+  title: GoQik Atlas - Q-OS BK Public API
+  version: 1.2.3
+  x-qapi-profile: "3.3"
+  x-qapi-domain: os
+  x-audit:
+    category: os.bk
+    retention: '>=7y'
+  x-dependencies:
+  - Q-Core
+  - Q-Wallet
+  - Q-UsageBilling
+  - Q-Platform
+  - KMS/HSM
+servers:
+- url: https://api.qos.goqik.com
+tags:
+- name: capabilities
+- name: idempotency
+- name: audit
+- name: budget
+- name: meter
+- name: policy
+- name: timebase
+paths:
+  /os/hk/capabilities:
+    get:
+      description: Retrieves the current feature and infrastructure capability bitmap
+        for the tenant.
+      operationId: getCapabilities
+      parameters:
+      - $ref: '#/components/parameters/H_QapiVersion'
+      - $ref: '#/components/parameters/H_TenantId'
+      - $ref: '#/components/parameters/H_TraceId'
+      - $ref: '#/components/parameters/H_RequestId'
+      responses:
+        "200":
+          $ref: '#/components/responses/OkEnvelope'
+          description: OK - Returns capability bitmap
+        "401":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "403":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "429":
+          $ref: '#/components/responses/ErrorEnvelope'
+        default:
+          $ref: '#/components/responses/ErrorEnvelope'
+      security:
+      - oauth2:
+        - os.capabilities.read
+      summary: 查询能力位图
+      tags:
+      - capabilities
+      x-qapi-domain: os
+      x-stability: stable
+      x-rate-limit:
+        endpoint_rps: 50
+        tenant_rps: 20
+        burst: 10
+      x-audit:
+        category: os.capabilities
+        level: access
+        retention: '>=7y'
+  /os/idempotency/check:
+    post:
+      description: Performs an idempotency check for a given client key. This is a
+        control-plane write operation.
+      operationId: checkIdempotency
+      parameters:
+      - $ref: '#/components/parameters/H_QapiVersion'
+      - $ref: '#/components/parameters/H_TenantId'
+      - $ref: '#/components/parameters/H_TraceId'
+      - $ref: '#/components/parameters/H_RequestId'
+      - $ref: '#/components/parameters/H_IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdempotencyCheckRequest'
+        required: true
+      responses:
+        "200":
+          $ref: '#/components/responses/OkEnvelope'
+          description: Decision returned
+        "400":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "401":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "403":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "429":
+          $ref: '#/components/responses/ErrorEnvelope'
+        default:
+          $ref: '#/components/responses/ErrorEnvelope'
+      security:
+      - oauth2:
+        - os.idempotency.check
+      summary: 幂等检查
+      tags:
+      - idempotency
+      x-qapi-domain: os
+      x-stability: stable
+      x-rate-limit:
+        endpoint_rps: 300
+        tenant_rps: 100
+        burst: 50
+      x-audit:
+        category: os.idempotency
+        level: control
+        retention: '>=7y'
+  /os/audit/events:
+    post:
+      description: Submits a new immutable audit event to the WORM storage.
+      operationId: submitAuditEvent
+      parameters:
+      - $ref: '#/components/parameters/H_QapiVersion'
+      - $ref: '#/components/parameters/H_TenantId'
+      - $ref: '#/components/parameters/H_TraceId'
+      - $ref: '#/components/parameters/H_RequestId'
+      - $ref: '#/components/parameters/H_IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditEventRequest'
+        required: true
+      responses:
+        "202":
+          $ref: '#/components/responses/OkEnvelope'
+          description: Accepted (async commit to WORM)
+        "400":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "401":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "403":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "429":
+          $ref: '#/components/responses/ErrorEnvelope'
+        default:
+          $ref: '#/components/responses/ErrorEnvelope'
+          description: "WORM write failed (will enter replay queue, SLA ≤12h)"
+      security:
+      - oauth2:
+        - os.audit.write
+      summary: 写入审计事件（WORM）
+      tags:
+      - audit
+      x-qapi-domain: os
+      x-stability: stable
+      x-rate-limit:
+        endpoint_rps: 300
+        tenant_rps: 120
+        burst: 60
+      x-audit:
+        category: os.audit
+        level: write
+        retention: '>=7y'
+  /os/budget/hold:
+    post:
+      description: Places a budget hold on a wallet balance.
+      operationId: holdBudget
+      parameters:
+      - $ref: '#/components/parameters/H_QapiVersion'
+      - $ref: '#/components/parameters/H_TenantId'
+      - $ref: '#/components/parameters/H_TraceId'
+      - $ref: '#/components/parameters/H_RequestId'
+      - $ref: '#/components/parameters/H_IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BudgetHoldRequest'
+        required: true
+      responses:
+        "200":
+          $ref: '#/components/responses/OkEnvelope'
+          description: Hold result (P0 returns mock success)
+        "401":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "402":
+          $ref: '#/components/responses/PaymentRequired'
+        "403":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "429":
+          $ref: '#/components/responses/ErrorEnvelope'
+        default:
+          $ref: '#/components/responses/ErrorEnvelope'
+      security:
+      - oauth2:
+        - os.budget.write
+      summary: 预算冻结（Wallet Hold）
+      tags:
+      - budget
+      x-qapi-domain: os
+      x-stability: stable
+      x-rate-limit:
+        endpoint_rps: 100
+        tenant_rps: 30
+        burst: 15
+      x-audit:
+        category: os.budget
+        level: write
+        retention: '>=7y'
+  /os/meter/submit:
+    post:
+      description: Submits usage metering data for billing settlement.
+      operationId: submitMeter
+      parameters:
+      - $ref: '#/components/parameters/H_QapiVersion'
+      - $ref: '#/components/parameters/H_TenantId'
+      - $ref: '#/components/parameters/H_TraceId'
+      - $ref: '#/components/parameters/H_RequestId'
+      - $ref: '#/components/parameters/H_IdempotencyKey'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeterSubmitRequest'
+        required: true
+      responses:
+        "202":
+          $ref: '#/components/responses/OkEnvelope'
+          description: Meter accepted (queued for settlement)
+        "401":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "403":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "429":
+          $ref: '#/components/responses/ErrorEnvelope'
+        default:
+          $ref: '#/components/responses/ErrorEnvelope'
+      security:
+      - oauth2:
+        - os.meter.write
+      summary: 用量上报（Usage → Billing）
+      tags:
+      - meter
+      x-qapi-domain: os
+      x-stability: preview
+      x-rate-limit:
+        endpoint_rps: 300
+        tenant_rps: 120
+        burst: 60
+      x-audit:
+        category: os.meter
+        level: write
+        retention: '>=7y'
+  /os/policy/bundle:
+    get:
+      description: Retrieves the policy bundle for the current context.
+      operationId: getPolicyBundle
+      parameters:
+      - $ref: '#/components/parameters/H_QapiVersion'
+      - $ref: '#/components/parameters/H_TenantId'
+      - $ref: '#/components/parameters/H_TraceId'
+      - $ref: '#/components/parameters/H_RequestId'
+      - explode: true
+        in: query
+        name: region
+        required: false
+        schema:
+          example: EU
+          type: string
+        style: form
+      responses:
+        "200":
+          $ref: '#/components/responses/OkEnvelope'
+          description: Policy bundle returned
+        "401":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "403":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "404":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "429":
+          $ref: '#/components/responses/ErrorEnvelope'
+        default:
+          $ref: '#/components/responses/ErrorEnvelope'
+      security:
+      - oauth2:
+        - os.policy.read
+      summary: 获取策略包
+      tags:
+      - policy
+      x-qapi-domain: os
+      x-stability: stable
+      x-rate-limit:
+        endpoint_rps: 100
+        tenant_rps: 50
+        burst: 20
+      x-audit:
+        category: os.policy
+        level: access
+        retention: '>=7y'
+  /os/timebase/now:
+    get:
+      description: Retrieves the trusted time source timestamp and keyset status.
+      operationId: getTimebase
+      parameters:
+      - $ref: '#/components/parameters/H_QapiVersion'
+      - $ref: '#/components/parameters/H_TenantId'
+      - $ref: '#/components/parameters/H_TraceId'
+      - $ref: '#/components/parameters/H_RequestId'
+      responses:
+        "200":
+          $ref: '#/components/responses/OkEnvelope'
+          description: Trusted time and keyset status
+        "401":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "403":
+          $ref: '#/components/responses/ErrorEnvelope'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+        "429":
+          $ref: '#/components/responses/ErrorEnvelope'
+        default:
+          $ref: '#/components/responses/ErrorEnvelope'
+      security:
+      - oauth2:
+        - os.timebase.read
+      summary: 获取可信时间（签名/密钥滚动）
+      tags:
+      - timebase
+      x-qapi-domain: os
+      x-stability: stable
+      x-rate-limit:
+        endpoint_rps: 100
+        tenant_rps: 50
+        burst: 20
+      x-audit:
+        category: os.timebase
+        level: access
+        retention: '>=7y'
+components:
+  headers:
+    X-QAPI-Version:
+      description: Q-API Profile version (must be "3.3")
+      explode: false
+      schema:
+        enum:
+        - "3.3"
+        example: "3.3"
+      style: simple
+    X-Tenant-Id:
+      description: Tenant identifier
+      explode: false
+      schema:
+        example: tenant-001
+      style: simple
+    X-Trace-Id:
+      description: End-to-end trace id (uuid/ulid)
+      example: TRC-1234
+      explode: false
+      schema:
+        pattern: "^[A-Za-z0-9_-]{8,64}$"
+      style: simple
+    X-Request-Id:
+      description: Request id for idempotency & logging
+      example: REQ-1234
+      explode: false
+      schema:
+        pattern: "^[A-Za-z0-9_-]{8,64}$"
+      style: simple
+    Retry-After:
+      description: Backoff seconds when rate limited (429)
+      explode: false
+      schema:
+        minimum: 0
+      style: simple
+  parameters:
+    H_QapiVersion:
+      description: Q-API Profile version (must be "3.3")
+      example: "3.3"
+      explode: false
+      in: header
+      name: X-QAPI-Version
+      required: true
+      schema:
+        enum:
+        - "3.3"
+        type: string
+      style: simple
+    H_TenantId:
+      description: Tenant identifier for multi-tenancy isolation
+      example: tenant-001
+      explode: false
+      in: header
+      name: X-Tenant-Id
+      required: true
+      schema:
+        type: string
+      style: simple
+    H_TraceId:
+      description: End-to-end trace id (supports UUID/ULID)
+      example: T_ID_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6
+      explode: false
+      in: header
+      name: X-Trace-Id
+      required: true
+      schema:
+        pattern: "^[A-Za-z0-9_-]{8,64}$"
+        type: string
+      style: simple
+    H_RequestId:
+      description: Request unique identifier for idempotency & logging
+      example: R_ID_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6
+      explode: false
+      in: header
+      name: X-Request-Id
+      required: true
+      schema:
+        pattern: "^[A-Za-z0-9_-]{8,64}$"
+        type: string
+      style: simple
+    H_IdempotencyKey:
+      description: Idempotency key (UUID) to prevent duplicate submissions
+      example: a1b2c3d4-e5f6-4a5b-8c9d-1234567890ab
+      explode: false
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema:
+        format: uuid
+        type: string
+      style: simple
+  responses:
+    OkEnvelope:
+      content:
+        application/json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/QapiEnvelope'
+            properties:
+              data:
+                oneOf:
+                - $ref: '#/components/schemas/CapabilitiesResponse'
+                - $ref: '#/components/schemas/IdempotencyCheckResponse'
+                - $ref: '#/components/schemas/AuditEventResponse'
+                - $ref: '#/components/schemas/BudgetHoldResponse'
+                - $ref: '#/components/schemas/MeterSubmitResponse'
+                - $ref: '#/components/schemas/PolicyBundleResponse'
+                - $ref: '#/components/schemas/TimebaseResponse'
+                - {}
+                - items: {}
+      description: Success (QapiEnvelope)
+      headers:
+        X-QAPI-Version:
+          $ref: '#/components/headers/X-QAPI-Version'
+        X-Tenant-Id:
+          $ref: '#/components/headers/X-Tenant-Id'
+        X-Trace-Id:
+          $ref: '#/components/headers/X-Trace-Id'
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+    ErrorEnvelope:
+      content:
+        application/json:
+          examples:
+            unauthorized:
+              summary: Authentication failed
+              value:
+                error:
+                  code: OS.AUTH.UNAUTHORIZED
+                  message: Invalid or expired token
+                  message_key: os.auth.unauthorized
+                  http_status: 401
+                  detail:
+                    reason: JWT signature verification failed
+                  docs: https://docs.goqik.com/errors/OS.AUTH.UNAUTHORIZED
+                  trace_id: TRC-abc123
+                meta:
+                  version: "3.3"
+                  trace_id: TRC-abc123
+                  request_id: REQ-xyz789
+                  timestamp: 2025-10-11T10:00:00Z
+            internal_error:
+              summary: Internal server error
+              value:
+                error:
+                  code: OS.INTERNAL
+                  message: Internal server error
+                  message_key: os.internal
+                  http_status: 500
+                  detail:
+                    subsystem: audit-writer
+                    error: WORM storage unavailable
+                  docs: https://docs.goqik.com/errors/OS.INTERNAL
+                  trace_id: TRC-def456
+                meta:
+                  version: "3.3"
+                  trace_id: TRC-def456
+                  request_id: REQ-uvw123
+                  timestamp: 2025-10-11T10:01:00Z
+          schema:
+            $ref: '#/components/schemas/QapiEnvelope'
+      description: Error (QapiEnvelope.error)
+      headers:
+        X-QAPI-Version:
+          $ref: '#/components/headers/X-QAPI-Version'
+        X-Tenant-Id:
+          $ref: '#/components/headers/X-Tenant-Id'
+        X-Trace-Id:
+          $ref: '#/components/headers/X-Trace-Id'
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Retry-After:
+          $ref: '#/components/headers/Retry-After'
+    PaymentRequired:
+      content:
+        application/json:
+          example:
+            error:
+              code: OS.WALLET.INSUFFICIENT
+              message: Insufficient wallet balance
+              message_key: os.wallet.inssufficient
+              http_status: 402
+              detail:
+                balance: 10.5
+                required: 25.0
+                currency: USD
+              docs: https://docs.goqik.com/errors/OS.WALLET.INSUFFICIENT
+              trace_id: TRC-wallet-001
+            meta:
+              version: "3.3"
+              trace_id: TRC-wallet-001
+              request_id: REQ-budget-hold
+              timestamp: 2025-10-11T10:02:00Z
+          schema:
+            $ref: '#/components/schemas/QapiEnvelope'
+      description: Payment Required (402) - Insufficient wallet balance
+      headers:
+        X-QAPI-Version:
+          $ref: '#/components/headers/X-QAPI-Version'
+        X-Trace-Id:
+          $ref: '#/components/headers/X-Trace-Id'
+    PreconditionRequired:
+      content:
+        application/json:
+          example:
+            error:
+              code: OS.TIMEBASE.UNTRUSTED
+              message: Time source not trusted or keyset revoked
+              message_key: os.timebase.untrusted
+              http_status: 428
+              detail:
+                keyset_version: v2
+                rollover_state: revoked
+                reason: Security incident - keyset compromised
+              docs: https://docs.goqik.com/errors/OS.TIMEBASE.UNTRUSTED
+              trace_id: TRC-timebase-001
+            meta:
+              version: "3.3"
+              trace_id: TRC-timebase-001
+              request_id: REQ-timebase-check
+              timestamp: 2025-10-11T10:03:00Z
+          schema:
+            $ref: '#/components/schemas/QapiEnvelope'
+      description: Precondition Required (428) - Untrusted time source
+      headers:
+        X-QAPI-Version:
+          $ref: '#/components/headers/X-QAPI-Version'
+        X-Trace-Id:
+          $ref: '#/components/headers/X-Trace-Id'
+    Conflict:
+      content:
+        application/json:
+          example:
+            error:
+              code: OS.IDEMPOTENCY.REPLAY
+              message: Operation already processed
+              message_key: os.idempotency.replay
+              http_status: 409
+              detail:
+                idempotency_key: idem-abc123
+                original_request_id: REQ-original
+                processed_at: 2025-10-11T09:00:00Z
+              docs: https://docs.goqik.com/errors/OS.IDEMPOTENCY.REPLAY
+              trace_id: TRC-replay-001
+            meta:
+              version: "3.3"
+              trace_id: TRC-replay-001
+              request_id: REQ-duplicate
+              timestamp: 2025-10-11T10:04:00Z
+          schema:
+            $ref: '#/components/schemas/QapiEnvelope'
+      description: Conflict (409) - Idempotency replay detected
+      headers:
+        X-QAPI-Version:
+          $ref: '#/components/headers/X-QAPI-Version'
+        X-Trace-Id:
+          $ref: '#/components/headers/X-Trace-Id'
+  schemas:
+    QapiError:
+      properties:
+        code:
+          description: Error code in format DOMAIN.CATEGORY.SPECIFIC
+          example: OS.RATE_LIMIT
+          type: string
+        message:
+          description: Human-readable error message (English)
+          example: Too many requests
+          type: string
+        message_key:
+          description: i18n key for multi-language rendering
+          example: os.error.rate_limit
+          type: string
+        http_status:
+          description: HTTP status code for this error
+          example: 429
+          type: integer
+        detail:
+          additionalProperties: true
+          description: Detailed technical information for debugging
+          type: object
+        params:
+          additionalProperties: true
+          description: Parameters for i18n message interpolation
+          type: object
+        docs:
+          description: Documentation URL for this error
+          example: https://docs.goqik.com/errors/OS.RATE_LIMIT
+          format: uri
+          type: string
+        trace_id:
+          description: Distributed trace identifier
+          example: T_ID_A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6
+          pattern: "^[A-Za-z0-9_-]{8,64}$"
+          type: string
+      required:
+      - code
+      - http_status
+      - message
+      - message_key
+    QapiEnvelope:
+      properties:
+        data: {}
+        error:
+          $ref: '#/components/schemas/QapiError'
+        meta:
+          $ref: '#/components/schemas/QapiEnvelope_meta'
+      required:
+      - meta
+    CapabilitiesResponse:
+      properties:
+        abi_version:
+          example: 1.0.0
+          type: string
+        region:
+          example: us-east-1
+          type: string
+        tenant_id:
+          type: string
+        features:
+          $ref: '#/components/schemas/CapabilitiesResponse_features'
+      required:
+      - abi_version
+      - features
+      - region
+      - tenant_id
+    FeatureFlag:
+      properties:
+        enabled:
+          type: boolean
+        stability:
+          enum:
+          - stable
+          - preview
+          - alpha
+          type: string
+        version:
+          type: string
+      required:
+      - enabled
+      - stability
+      - version
+    IdempotencyCheckRequest:
+      example:
+        tenant_id: tenant_id
+        key: 046b6c7f-0b8a-43b9-b35d-6489e6daee91
+      properties:
+        key:
+          format: uuid
+          type: string
+        tenant_id:
+          type: string
+      required:
+      - key
+      - tenant_id
+    IdempotencyCheckResponse:
+      properties:
+        decision:
+          enum:
+          - accept
+          - replayed
+          - expired
+          type: string
+        expires_in:
+          description: TTL in seconds (only for 'accept')
+          minimum: 0
+          type: integer
+      required:
+      - decision
+    AuditEventRequest:
+      example:
+        trace_id: trace_id
+        what: what
+        why: why
+        where: where
+        payload_hash: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        when: 2000-01-23T04:56:07.000+00:00
+        who: who
+      properties:
+        who:
+          description: User or service identifier
+          type: string
+        what:
+          description: Action performed
+          type: string
+        when:
+          description: Event timestamp (RFC3339)
+          format: date-time
+          type: string
+        where:
+          description: Service/domain identifier
+          type: string
+        why:
+          description: Business reason
+          type: string
+        trace_id:
+          pattern: "^[A-Za-z0-9_-]{8,64}$"
+          type: string
+        payload_hash:
+          description: sha256(base64(request_body)); 不记录原文，遵循最小化与脱敏
+          example: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          pattern: "^sha256:[a-f0-9]{64}$"
+          type: string
+      required:
+      - payload_hash
+      - trace_id
+      - what
+      - when
+      - where
+      - who
+      - why
+      x-security:
+        pii: false
+        redact: hash_only
+    AuditEventResponse:
+      properties:
+        ack:
+          type: boolean
+        snapshot_id:
+          description: WORM storage snapshot identifier
+          type: string
+      required:
+      - ack
+    BudgetHoldRequest:
+      example:
+        tenant_id: tenant_id
+        amount: 0.08008281904610115
+        ttl_seconds: 52077
+        currency: USD
+      properties:
+        tenant_id:
+          type: string
+        amount:
+          format: double
+          minimum: 0
+          type: number
+        currency:
+          example: USD
+          type: string
+        ttl_seconds:
+          maximum: 86400
+          minimum: 1
+          type: integer
+      required:
+      - amount
+      - currency
+      - tenant_id
+      - ttl_seconds
+    BudgetHoldResponse:
+      properties:
+        hold_id:
+          type: string
+        status:
+          enum:
+          - success
+          - failed
+          type: string
+      required:
+      - status
+    MeterSubmitRequest:
+      example:
+        duration_ms: 0
+        credits_actual: 0.14658129805029452
+        tokens_output: 0
+        tokens_input: 0
+        model: model
+        usage_id: usage_id
+      properties:
+        usage_id:
+          type: string
+        model:
+          type: string
+        tokens_input:
+          minimum: 0
+          type: integer
+        tokens_output:
+          minimum: 0
+          type: integer
+        credits_actual:
+          format: double
+          minimum: 0
+          type: number
+        duration_ms:
+          minimum: 0
+          type: integer
+      required:
+      - credits_actual
+      - duration_ms
+      - model
+      - tokens_input
+      - tokens_output
+      - usage_id
+    MeterSubmitResponse:
+      properties:
+        settlement_id:
+          type: string
+        status:
+          enum:
+          - queued
+          - pending
+          type: string
+      required:
+      - status
+    PolicyBundleResponse:
+      properties:
+        policy_version:
+          type: string
+        region:
+          type: string
+        rules:
+          additionalProperties: true
+          type: object
+      required:
+      - policy_version
+      - region
+      - rules
+    TimebaseResponse:
+      properties:
+        timestamp:
+          format: date-time
+          type: string
+        trusted_source:
+          type: boolean
+        keyset_status:
+          $ref: '#/components/schemas/TimebaseResponse_keyset_status'
+      required:
+      - keyset_status
+      - timestamp
+      - trusted_source
+    QapiEnvelope_meta:
+      properties:
+        trace_id:
+          pattern: "^[A-Za-z0-9_-]{8,64}$"
+          type: string
+        request_id:
+          pattern: "^[A-Za-z0-9_-]{8,64}$"
+          type: string
+        version:
+          example: "3.3"
+          type: string
+        timestamp:
+          format: date-time
+          type: string
+        tenant_id:
+          type: string
+      required:
+      - request_id
+      - timestamp
+      - trace_id
+      - version
+    CapabilitiesResponse_features:
+      additionalProperties:
+        $ref: '#/components/schemas/FeatureFlag'
+      properties:
+        capabilities:
+          $ref: '#/components/schemas/FeatureFlag'
+        idempotency:
+          $ref: '#/components/schemas/FeatureFlag'
+        audit:
+          $ref: '#/components/schemas/FeatureFlag'
+        budget:
+          $ref: '#/components/schemas/FeatureFlag'
+        meter:
+          $ref: '#/components/schemas/FeatureFlag'
+        policy:
+          $ref: '#/components/schemas/FeatureFlag'
+        timebase:
+          $ref: '#/components/schemas/FeatureFlag'
+    TimebaseResponse_keyset_status:
+      properties:
+        version:
+          type: string
+        rollover_state:
+          enum:
+          - active
+          - pending
+          - revoked
+          type: string
+      required:
+      - rollover_state
+      - version
+  securitySchemes:
+    oauth2:
+      description: |
+        OAuth2 Client Credentials with fine-grained scopes.
+      flows:
+        clientCredentials:
+          scopes:
+            os.capabilities.read: Read capabilities bitmap
+            os.idempotency.check: Perform idempotency check
+            os.audit.write: Write audit events (WORM)
+            os.budget.write: Hold budget in wallet
+            os.meter.write: Submit usage metering
+            os.policy.read: Read policy bundle
+            os.timebase.read: Read trusted timebase
+          tokenUrl: https://auth.goqik.com/oauth2/token
+      type: oauth2

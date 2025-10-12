@@ -1,0 +1,22 @@
+openapi: 3.1.0
+info:
+  title: GoQik Test
+  version: 0.0.1
+  x-qapi-profile: "3.3"
+  x-qapi-domain: core
+servers:
+- url: /
+paths:
+  /ping:
+    get:
+      responses:
+        "200":
+          description: ok
+components:
+  headers:
+    X-QAPI-Version:
+      explode: false
+      schema:
+        example: "3.3"
+      style: simple
+  schemas: {}
