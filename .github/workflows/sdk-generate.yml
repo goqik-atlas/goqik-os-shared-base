@@ -71,22 +71,29 @@ jobs:
           name: sdks
           path: sdks
 
-      # === Robust commit: force-add sdks, if still no diffs then make empty commit so branch & PR always exist ===
       - name: Commit SDKs to branch
         run: |
           set -e
           BR="bot/sdk-${GITHUB_RUN_ID}"
+          git config --global safe.directory "${GITHUB_WORKSPACE}"
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BR"
-          # 强制添加，以防未来 .gitignore 忽略 sdks
-          git add -f sdks || true
+          git add -f -A sdks || true
+
+          echo "---- git status (staged) ----"
+          git status --porcelain=v1
+          echo "---- staged diff stat ----"
+          git diff --cached --stat || true
+
           if git diff --cached --quiet; then
-            echo "No staged changes; creating an empty commit so that PR can be opened."
-            git commit --allow-empty -m "chore(sdk): regenerate (no changes)"
-          else
-            git commit -m "chore(sdk): regenerate from updated contracts"
+            echo "No staged changes; writing marker to force minimal diff..."
+            mkdir -p sdks
+            echo "generated at $(date -u +'%Y-%m-%dT%H:%M:%SZ') run=${GITHUB_RUN_ID}" > sdks/.last_generation.txt
+            git add -f sdks/.last_generation.txt
           fi
+
+          git commit -m "chore(sdk): regenerate from updated contracts (run ${GITHUB_RUN_ID})"
           git push -u origin "$BR"
 
       - name: Create PR
@@ -100,5 +107,4 @@ jobs:
 
       - name: Show PR URL
         if: always()
-        run: |
-          echo "PR URL: ${{ steps.cpr.outputs.pull-request-url }}"
+        run: echo "PR URL: ${{ steps.cpr.outputs.pull-request-url }}"
