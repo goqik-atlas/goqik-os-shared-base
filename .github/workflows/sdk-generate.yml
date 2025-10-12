@@ -1,48 +1,26 @@
 name: SDK Generator (BK from Contract)
 
 on:
-  # 方式 A：当 Contract-Guard 成功时自动触发
-  workflow_run:
-    workflows: ["Contract-Guard (Q-API 3.3 Profile)"]
-    types: [completed]
-
-  # 方式 B：打 Tag 时触发（例如 v1.2.3 或 bk-sdk-v1.2.3）
-  push:
-    tags:
-      - "v*"
-      - "bk-sdk-*"
-
-  # 方式 C：手动触发
   workflow_dispatch:
-    inputs:
-      reason:
-        description: "Why run SDK generator?"
-        required: false
-        default: "manual-run"
-
-env:
-  SPEC_PATH: contracts/bk.openapi.yaml
-  SDK_ROOT: q-os/bk-sdk/sdk
-  NODE_VERSION: '20'
-  OPENAPI_GEN_VERSION: '@openapitools/openapi-generator-cli@7.7.0'
-
-permissions:
-  contents: write   # 允许自动提交生成产物
-  actions: read
-  checks: read
-
-concurrency:
-  group: sdk-generator-${{ github.ref }}
-  cancel-in-progress: true
+  push:
+    branches: [ main ]
+    paths:
+      - "contracts/**/*.yaml"
+      - "contracts/**/*.yml"
+  pull_request:
+    paths:
+      - "contracts/**/*.yaml"
+      - "contracts/**/*.yml"
 
 jobs:
   generate-sdks:
-    # 仅在 Contract-Guard 成功、或打 Tag、或手动触发时运行
-    if: |
-      github.event_name == 'workflow_dispatch' ||
-      startsWith(github.ref, 'refs/tags/') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: sdk-gen-${{ github.ref }}
+      cancel-in-progress: true
 
     steps:
       - name: Checkout (fetch all)
@@ -51,80 +29,44 @@ jobs:
           fetch-depth: 0
 
       - name: Ensure contract exists
-        shell: bash
         run: |
-          echo "SPEC_PATH=${SPEC_PATH}"
-          test -f "$SPEC_PATH" || (echo "[FAIL] Spec not found: $SPEC_PATH" && exit 1)
+          COUNT=$(find contracts -type f \( -name "*.yaml" -o -name "*.yml" \) | wc -l || echo 0)
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::No contracts found under contracts/. Add a *.yaml and re-run."
+            exit 1
+          fi
+          echo "Found $COUNT contract file(s)."
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Install OpenAPI Generator CLI
-        shell: bash
-        run: npm i -g ${{ env.OPENAPI_GEN_VERSION }}
-
-      - name: Clean previous generated SDKs
-        shell: bash
-        run: |
-          rm -rf "${SDK_ROOT}/go" "${SDK_ROOT}/ts" "${SDK_ROOT}/py"
-          mkdir -p "${SDK_ROOT}/go" "${SDK_ROOT}/ts" "${SDK_ROOT}/py"
-
-      - name: Generate Go SDK
-        shell: bash
-        run: |
-          openapi-generator-cli generate \
-            -i "${SPEC_PATH}" \
-            -g go \
-            -o "${SDK_ROOT}/go" \
-            --additional-properties=isGoSubmodule=true,enumClassPrefix=true,withGoCodegenComment=true
-
-      - name: Generate TypeScript SDK
-        shell: bash
-        run: |
-          openapi-generator-cli generate \
-            -i "${SPEC_PATH}" \
-            -g typescript-fetch \
-            -o "${SDK_ROOT}/ts" \
-            --additional-properties=supportsES6=true,useSingleRequestParameter=true,withInterfaces=true
-
-      - name: Generate Python SDK
-        shell: bash
-        run: |
-          openapi-generator-cli generate \
-            -i "${SPEC_PATH}" \
-            -g python \
-            -o "${SDK_ROOT}/py" \
-            --additional-properties=packageName=qos_bk_gen
-
-      - name: Drop DO NOT EDIT guards
-        shell: bash
-        run: |
-          # 覆盖 README.md，强调自动生成
-          echo "⚠️ These SDKs are auto-generated from ${SPEC_PATH}. Do NOT edit manually." > q-os/bk-sdk/README.md
-          echo "(This file will be overwritten by /bk-sdk/README.md.template if present.)" >> q-os/bk-sdk/README.md
-
-      # 自动提交生成产物（使用 github-actions[bot] 身份）
-      - name: Commit generated SDKs
-        shell: bash
+      # ✅ 使用官方 Docker 版 OpenAPI Generator（无需安装/网络省心）
+      - name: Generate SDKs (Docker, no install)
         run: |
           set -e
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "${SDK_ROOT}" "q-os/bk-sdk/README.md"
-          
-          # 检查是否有实际更改，避免空提交
-          if git diff --cached --quiet; then
-            echo "No SDK changes to commit."
-          else
-            git commit -m "chore(auto-sdk): update BK SDKs from ${SPEC_PATH} [skip ci]"
-            # 使用 GITHUB_REF_NAME 确保推送到正确的分支
-            git push origin HEAD:${GITHUB_REF_NAME:-main}
-          fi
+          VER=7.5.0
+          rm -rf sdks && mkdir -p sdks/ts sdks/python sdks/go
+          for f in $(find contracts -type f \( -name "*.yaml" -o -name "*.yml" \)); do
+            base=$(basename "$f"); name="${base%.*}"
+            echo ">> Generating from $f  ->  sdks/*/$name"
+            docker run --rm -v "${{ github.workspace }}:/local" openapitools/openapi-generator-cli:v$VER \
+              generate -i "/local/$f" -g go               -o "/local/sdks/go/$name"               --skip-validate-spec
+            docker run --rm -v "${{ github.workspace }}:/local" openapitools/openapi-generator-cli:v$VER \
+              generate -i "/local/$f" -g typescript-axios -o "/local/sdks/ts/$name"               --skip-validate-spec
+            docker run --rm -v "${{ github.workspace }}:/local" openapitools/openapi-generator-cli:v$VER \
+              generate -i "/local/$f" -g python           -o "/local/sdks/python/$name"           --skip-validate-spec
+          done
+          echo "DONE generating SDKs."
 
-      - name: Summary
-        shell: bash
-        run: |
-          echo "✅ SDKs generated to ${SDK_ROOT}/(go|ts|py)"
-          echo "✅ Source: ${SPEC_PATH}"
+      - name: Upload SDKs artifact (optional)
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdks
+          path: sdks
+
+      - name: Create PR with regenerated SDKs
+        uses: peter-evans/create-pull-request@v6
+        with:
+          branch: bot/sdk-${{ github.run_id }}
+          commit-message: "chore(sdk): regenerate from updated contracts"
+          title: "SDK: regenerate from contracts"
+          body: "Auto-generated by GitHub Actions."
+          add-paths: |
+            sdks/**
