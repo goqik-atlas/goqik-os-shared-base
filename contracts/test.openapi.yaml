@@ -1,0 +1,4 @@
+openapi: 3.1.0
+info: { title: GoQik Test, version: 0.0.1, x-qapi-profile: "3.3", x-qapi-domain: core }
+components: { headers: { X-QAPI-Version: { schema: { type: string, example: "3.3" }}}}
+paths: { /ping: { get: { responses: { "200": { description: ok }}}}}
