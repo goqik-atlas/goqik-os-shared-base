@@ -37,7 +37,7 @@ jobs:
           fi
           echo "Found $COUNT contract file(s)."
 
-      # ✅ 使用官方 Docker 版 OpenAPI Generator（无需安装/网络省心）
+      # 生成（Docker 版生成器，免安装）
       - name: Generate SDKs (Docker, no install)
         run: |
           set -e
@@ -53,7 +53,18 @@ jobs:
             docker run --rm -v "${{ github.workspace }}:/local" openapitools/openapi-generator-cli:v$VER \
               generate -i "/local/$f" -g python           -o "/local/sdks/python/$name"           --skip-validate-spec
           done
-          echo "DONE generating SDKs."
+
+      # 🚫 剥离会触发 GitHub 安全限制的文件（否则无法 push/PR）
+      - name: Sanitize generated SDKs (remove CI files)
+        run: |
+          set -e
+          # 1) 删除所有嵌套的 .github 目录（会被视为工作流文件）
+          find sdks -type d -name ".github" -prune -exec rm -rf {} +
+          # 2) 删除常见 CI 文件
+          find sdks -type f -name ".travis.yml"   -delete
+          find sdks -type f -name ".gitlab-ci.yml" -delete
+          # 3) 可选：删除生成的 git_push.sh（一般用不到，易误触）
+          find sdks -type f -name "git_push.sh"   -delete
 
       - name: Upload SDKs artifact (optional)
         uses: actions/upload-artifact@v4
