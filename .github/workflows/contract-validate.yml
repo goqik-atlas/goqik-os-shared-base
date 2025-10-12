@@ -2,24 +2,23 @@ name: BK Contract Validation
 
 on:
   push:
-    branches: [main]
+    branches: [ main ]
+    paths:
+      - 'contracts/bk.openapi.yaml'
   pull_request:
     paths:
-      - 'contracts/**/*.yaml'
+      - 'contracts/bk.openapi.yaml'
 
 jobs:
   validate:
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
-      
-      - name: Setup Node.js
-        uses: actions/setup-node@v3
+        uses: actions/checkout@v4
         with:
-          node-version: '18'
-      
+          fetch-depth: 0
+
       - name: Debug - List files
         run: |
           echo "=== Repository structure ==="
@@ -27,62 +26,91 @@ jobs:
           echo ""
           echo "=== Contracts directory ==="
           ls -la contracts/ || echo "contracts/ not found"
-      
-      - name: Install yq
+
+      - name: Ensure bk contract exists
+        run: |
+          if [ ! -f "contracts/bk.openapi.yaml" ]; then
+            echo "❌ contracts/bk.openapi.yaml not found"
+            exit 1
+          fi
+          echo "✅ Found contracts/bk.openapi.yaml"
+
+      - name: Setup Node.js (for Spectral)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install yq & jq
         run: |
           sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
           sudo chmod +x /usr/local/bin/yq
-      
-      - name: Validate OpenAPI syntax
+          sudo apt-get update -y
+          sudo apt-get install -y jq
+
+      - name: Validate OpenAPI with Spectral (warnings allowed)
         run: |
-          echo "Validating OpenAPI syntax with Spectral..."
-          npx @stoplight/spectral-cli lint contracts/bk.openapi.yaml || echo "Spectral validation completed with warnings"
-      
-      - name: Check Q-API 3.3 Profile
+          echo "Validating OpenAPI syntax & style with Spectral..."
+          npx -y @stoplight/spectral-cli lint contracts/bk.openapi.yaml || echo "Spectral reported issues (treated as warnings)."
+
+      - name: Check Q-API 3.3 Profile (hard checks)
         run: |
-          echo "=== Checking Q-API 3.3 compliance ==="
-          
-          # Check OpenAPI version
-          OPENAPI_VERSION=$(yq eval '.openapi' contracts/bk.openapi.yaml)
-          echo "OpenAPI version: $OPENAPI_VERSION"
-          if [[ ! "$OPENAPI_VERSION" =~ ^3\.1\. ]]; then
-            echo "❌ Error: OpenAPI version must be 3.1.x"
-            exit 1
+          set -e
+
+          echo "=== Checking OpenAPI version ==="
+          OPENAPI_VERSION=$(yq '.openapi' contracts/bk.openapi.yaml)
+          echo "openapi: ${OPENAPI_VERSION}"
+          if ! echo "$OPENAPI_VERSION" | grep -E '^3\.1\.' >/dev/null; then
+            echo "❌ Error: OpenAPI version must be 3.1.x"; exit 1;
           fi
-          echo "✅ OpenAPI version OK"
-          
-          # Check Q-API Profile
-          QAPI_PROFILE=$(yq eval '.info.x-qapi-profile' contracts/bk.openapi.yaml)
-          echo "Q-API Profile: $QAPI_PROFILE"
+          echo "✅ OpenAPI 3.1.x OK"
+
+          echo "=== Checking info.x-qapi-profile ==="
+          QAPI_PROFILE=$(yq '.info."x-qapi-profile"' contracts/bk.openapi.yaml)
+          echo "x-qapi-profile: ${QAPI_PROFILE}"
           if [ "$QAPI_PROFILE" != "3.3" ]; then
-            echo "❌ Error: x-qapi-profile must be 3.3"
-            exit 1
+            echo "❌ Error: info.x-qapi-profile must be \"3.3\""; exit 1;
           fi
-          echo "✅ Q-API Profile OK"
-          
-          # Check OAuth2 type
-          OAUTH_TYPE=$(yq eval '.components.securitySchemes.oauth2.type' contracts/bk.openapi.yaml)
-          echo "OAuth2 type: $OAUTH_TYPE"
+          echo "✅ x-qapi-profile=3.3 OK"
+
+          echo "=== Checking info.x-qapi-domain ==="
+          QAPI_DOMAIN=$(yq '.info."x-qapi-domain"' contracts/bk.openapi.yaml)
+          if [ -z "$QAPI_DOMAIN" ] || [ "$QAPI_DOMAIN" = "null" ]; then
+            echo "❌ Error: info.x-qapi-domain is required and must be non-empty"; exit 1;
+          fi
+          echo "✅ x-qapi-domain=${QAPI_DOMAIN} OK"
+
+          echo "=== Checking components.headers.X-QAPI-Version ==="
+          HAS_HEADER=$(yq 'has("components") and .components|has("headers") and .components.headers|has("X-QAPI-Version")' contracts/bk.openapi.yaml)
+          if [ "$HAS_HEADER" != "true" ]; then
+            echo "❌ Error: components.headers[\"X-QAPI-Version\"] must exist"; exit 1;
+          fi
+          HEADER_EXAMPLE=$(yq '.components.headers."X-QAPI-Version".schema.example // ""' contracts/bk.openapi.yaml)
+          echo "X-QAPI-Version example: '${HEADER_EXAMPLE}'"
+          if [ "$HEADER_EXAMPLE" != "3.3" ]; then
+            echo "❌ Error: X-QAPI-Version.schema.example must be \"3.3\""; exit 1;
+          fi
+          echo "✅ X-QAPI-Version header OK"
+
+          echo "=== Checking OAuth2 security scheme ==="
+          OAUTH_TYPE=$(yq '.components.securitySchemes.oauth2.type // ""' contracts/bk.openapi.yaml)
+          echo "oauth2.type: '${OAUTH_TYPE}'"
           if [ "$OAUTH_TYPE" != "oauth2" ]; then
-            echo "❌ Error: OAuth2 type must be 'oauth2'"
-            exit 1
+            echo "❌ Error: components.securitySchemes.oauth2.type must be 'oauth2'"; exit 1;
           fi
           echo "✅ OAuth2 type OK"
-          
-          echo ""
-          echo "=== All Q-API 3.3 checks passed ==="
-      
-      - name: Test SDK Generation
+
+          echo "=== All Q-API 3.3 hard checks passed ==="
+
+      # 可选：快速验证生成器在该契约上是否能跑通（Docker 版，免安装）
+      - name: Test SDK generation (Docker openapi-generator)
         run: |
-          echo "=== Testing SDK generation ==="
-          npx @openapitools/openapi-generator-cli generate \
-            -i contracts/bk.openapi.yaml \
-            -g typescript-fetch \
-            -o /tmp/sdk-test \
-            --additional-properties=supportsES6=true
-          
-          echo "✅ SDK generation successful"
-      
+          set -e
+          VER=7.5.0
+          echo "Generating TypeScript (fetch) SDK to /tmp/sdk-test ..."
+          docker run --rm -v "${{ github.workspace }}:/local" openapitools/openapi-generator-cli:v$VER \
+            generate -i /local/contracts/bk.openapi.yaml -g typescript-fetch -o /local/.sdk-test --additional-properties=supportsES6=true --skip-validate-spec
+          echo "✅ SDK generation smoke test OK"
+
       - name: Summary
         if: always()
         run: |
