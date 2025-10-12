@@ -79,13 +79,16 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BR"
+
+          # 强制添加 sdks（即使未来 .gitignore 忽略也能提交）
           git add -f -A sdks || true
 
           echo "---- git status (staged) ----"
-          git status --porcelain=v1
+          git status --porcelain=v1 || true
           echo "---- staged diff stat ----"
           git diff --cached --stat || true
 
+          # 若无变更，写入一个 marker 以产生最小 diff
           if git diff --cached --quiet; then
             echo "No staged changes; writing marker to force minimal diff..."
             mkdir -p sdks
@@ -107,4 +110,5 @@ jobs:
 
       - name: Show PR URL
         if: always()
-        run: echo "PR URL: ${{ steps.cpr.outputs.pull-request-url }}"
+        run: |
+          echo "PR URL: ${{ steps.cpr.outputs.pull-request-url }}"
