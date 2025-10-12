@@ -38,25 +38,27 @@ jobs:
           fi
           echo "Found $COUNT contract file(s)."
 
-      # === Generate with Docker (no install) ===
-      - name: Generate SDKs (Docker, no install)
+      # === Generate with Docker as current user (avoid root-owned files) ===
+      - name: Generate SDKs (Docker, no install, non-root)
         run: |
           set -e
           VER=7.5.0
+          UID=$(id -u)
+          GID=$(id -g)
           rm -rf sdks && mkdir -p sdks/ts sdks/python sdks/go
           for f in $(find contracts -type f \( -name "*.yaml" -o -name "*.yml" \)); do
             base=$(basename "$f"); name="${base%.*}"
-            echo ">> Generating from $f  ->  sdks/*/$name"
-            docker run --rm -v "${{ github.workspace }}:/local" openapitools/openapi-generator-cli:v$VER \
+            echo ">> Generating from $f  ->  sdks/*/$name (uid=$UID gid=$GID)"
+            docker run --rm --user "$UID:$GID" -v "${{ github.workspace }}:/local" openapitools/openapi-generator-cli:v$VER \
               generate -i "/local/$f" -g go               -o "/local/sdks/go/$name"               --skip-validate-spec
-            docker run --rm -v "${{ github.workspace }}:/local" openapitools/openapi-generator-cli:v$VER \
+            docker run --rm --user "$UID:$GID" -v "${{ github.workspace }}:/local" openapitools/openapi-generator-cli:v$VER \
               generate -i "/local/$f" -g typescript-axios -o "/local/sdks/ts/$name"               --skip-validate-spec
-            docker run --rm -v "${{ github.workspace }}:/local" openapitools/openapi-generator-cli:v$VER \
+            docker run --rm --user "$UID:$GID" -v "${{ github.workspace }}:/local" openapitools/openapi-generator-cli:v$VER \
               generate -i "/local/$f" -g python           -o "/local/sdks/python/$name"           --skip-validate-spec
           done
           echo "DONE generating SDKs."
 
-      # === Remove CI files that cause push/PR to be blocked ===
+      # 🚫 Remove CI files that block pushes/PRs
       - name: Sanitize generated SDKs (remove CI files)
         run: |
           set -e
@@ -71,16 +73,16 @@ jobs:
           name: sdks
           path: sdks
 
-      # === Commit to a new branch ourselves (avoid internal git errors) ===
+      # Commit to a new branch ourselves, then open PR
       - name: Commit SDKs to branch
         run: |
           set -e
           BR="bot/sdk-${GITHUB_RUN_ID}"
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$BR"
+          git checkout -b "$BR" || git checkout "$BR"
           git add sdks
-          # 若无变更则不失败
+          git status
           git commit -m "chore(sdk): regenerate from updated contracts" || echo "No changes to commit"
           git push --set-upstream origin "$BR" || echo "Nothing pushed"
 
