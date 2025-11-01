@@ -1,0 +1,29 @@
+name: qapi-namr-check
+on: [pull_request]
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check filename convention (NAMR A1)
+        run: |
+          shopt -s globstar
+          regex='^Q\.[A-Z]{2}\.[A-Z]{2,3}(\.[A-Z]{3,5})?\.[a-z0-9-]{2,24}\.V[0-9]{4}\.(txt|md|yaml|json)$'
+          bad=0
+          while IFS= read -r -d '' f; do
+            base=$(basename "$f")
+            [[ $base =~ $regex ]] || { echo "BAD NAME: $f"; bad=1; }
+          done < <(git ls-files -z -- '*.txt' '*.md' '*.yaml' '*.json')
+          exit $bad
+
+      - name: Check header triple
+        run: |
+          bad=0
+          while IFS= read -r -d '' f; do
+            h="$(head -n 10 "$f")"
+            echo "$h" | grep -q '^X-QAPI-Version: 3\.3'        || { echo "Missing X-QAPI-Version: $f"; bad=1; }
+            echo "$h" | grep -q '^x-qapi-domain:'               || { echo "Missing x-qapi-domain: $f"; bad=1; }
+            echo "$h" | grep -q '^info\.x-qapi-profile: "3\.3"' || { echo "Missing info.x-qapi-profile: $f"; bad=1; }
+          done < <(git ls-files -z -- '*.txt' '*.md' '*.yaml' '*.json')
+          exit $bad
